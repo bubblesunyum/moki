@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { ThreadSummary } from '../../../../../../../packages/protocol/src/index'
 import {
+  Avatar,
   avatarGradient,
-  avatarPaletteIndex,
   GlassPane,
   Icon,
   IconButton,
@@ -18,9 +18,12 @@ import { formatListDate } from '../mail/formatListDate'
 import { useAccounts } from '../mail/hooks/useAccounts'
 import { useInboxThreads } from '../mail/hooks/useInboxThreads'
 import type { ThreadSelection } from '../mail/hooks/useSelectedThread'
+import { useSenderPhoto } from '../mail/useSenderPhoto'
 // Boundary: the thread pane is read-only here. Feed owns only its transient
 // peek selection; list workers own the persistent selection state.
 import { ThreadPane } from '../mail/thread/index'
+import { buildFeedSections, type FeedSection } from './feedLayout'
+import { useFeedImage, useNearViewport } from './useFeedImage'
 import './FeedLens.css'
 
 export type FeedTab = 'all' | 'unread' | 'saved'
@@ -44,14 +47,10 @@ function titleOf(thread: ThreadSummary): string {
 }
 
 /* Deterministic cover per sender: the sender name hashed into the avatar
- * palette pairs (brief §4). ThreadSummary carries no images, so the gradient
- * stands in for the editorial art. */
+ * palette pairs (brief §4). An email image covers it when one enriches —
+ * the gradient stays behind as the loading/empty state. */
 function coverStyle(sender: string): CSSProperties {
   return { background: avatarGradient(sender) }
-}
-
-function dotStyle(sender: string): CSSProperties {
-  return { background: `var(--moki-avatar-${avatarPaletteIndex(sender)}-a)` }
 }
 
 function cardLabel(thread: ThreadSummary): string {
@@ -60,13 +59,22 @@ function cardLabel(thread: ThreadSummary): string {
   return `${thread.unread ? 'Unread: ' : ''}${sender} — ${title}${thread.pinned ? ' (pinned)' : ''}`
 }
 
-/* Source line: an 8px dot in the sender's palette color plus the sender name
- * and the list date. Read state lives on the title, never here. */
+/* Source line: the sender's avatar (psymail's 18px SenderAvatar with its
+ * top-left unread dot) plus the sender name and the list date. Read state
+ * lives on the title, never here. */
 function FeedSource({ thread }: { thread: ThreadSummary }): React.JSX.Element {
   const sender = senderNameOf(thread)
+  const photo = useSenderPhoto(thread.from.address)
   return (
     <span className="moki-feed-source">
-      <span className="moki-feed-dot" style={dotStyle(sender)} aria-hidden="true" />
+      <Avatar
+        name={sender}
+        size={18}
+        photo={photo}
+        indicator={
+          thread.unread ? <span className="moki-avatar-indicator" aria-hidden="true" /> : undefined
+        }
+      />
       <Text variant="control" className="moki-feed-source-name">
         {sender}
       </Text>
@@ -75,21 +83,103 @@ function FeedSource({ thread }: { thread: ThreadSummary }): React.JSX.Element {
   )
 }
 
-function FeaturedCard({
+/* Email image over the sender gradient: the gradient is always behind (so a
+ * card never flashes empty), the photo covers it on decode and hides back
+ * to the gradient on failure. The well enriches only once it nears the
+ * viewport — mounting the feed must not fetch bodies for threads the user
+ * never scrolls to. Referrer-free like the email body. */
+function FeedImageWell({
   thread,
+  wellClassName
+}: {
+  thread: ThreadSummary
+  wellClassName: string
+}): React.JSX.Element {
+  const sender = senderNameOf(thread)
+  const [ref, near] = useNearViewport<HTMLSpanElement>()
+  const src = useFeedImage(thread, near)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    setFailed(false)
+  }, [src])
+  const showImg = src != null && !failed
+  return (
+    <span ref={ref} className={wellClassName} style={coverStyle(sender)} aria-hidden="true">
+      {showImg ? (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className="moki-feed-well-img"
+          onError={() => setFailed(true)}
+        />
+      ) : null}
+    </span>
+  )
+}
+
+type FeedCardVariant = 'featured' | 'side' | 'spotlight' | 'compact'
+
+/* One card in four sizes: the variant picks the well shape, the title size,
+ * and whether the snippet shows. Referrer policy, the error fallback and
+ * the accessible label live here once, so the sizes cannot drift. */
+function FeedCard({
+  thread,
+  variant,
   onOpen
 }: {
   thread: ThreadSummary
+  variant: FeedCardVariant
   onOpen: (thread: ThreadSummary) => void
 }): React.JSX.Element {
-  const sender = senderNameOf(thread)
-  return (
-    <GlassPane className="moki-feed-featured" data-testid="feed-featured">
-      <button type="button" className="moki-feed-hit" onClick={() => onOpen(thread)} aria-label={cardLabel(thread)}>
-        <span className="moki-feed-cover moki-feed-cover--featured" style={coverStyle(sender)} aria-hidden="true" />
-        <span className="moki-feed-text moki-feed-text--featured">
+  const titleClass =
+    variant === 'featured'
+      ? 'moki-feed-title--featured'
+      : variant === 'spotlight'
+        ? 'moki-feed-title--spotlight'
+        : variant === 'side'
+          ? 'moki-feed-title--side'
+          : 'moki-feed-title--compact'
+  if (variant === 'compact') {
+    return (
+      <GlassPane className="moki-feed-card moki-feed-card--compact">
+        <button type="button" className="moki-feed-hit moki-feed-hit--row" onClick={() => onOpen(thread)} aria-label={cardLabel(thread)}>
+          <FeedImageWell thread={thread} wellClassName="moki-feed-thumb" />
+          <span className="moki-feed-compact-text">
+            <FeedSource thread={thread} />
+            <Text variant="title" tone={thread.unread ? 'ink' : 'muted'} className={titleClass}>
+              {titleOf(thread)}
+            </Text>
+          </span>
+        </button>
+      </GlassPane>
+    )
+  }
+  if (variant === 'side') {
+    return (
+      <GlassPane className="moki-feed-card moki-feed-card--side">
+        <button type="button" className="moki-feed-hit" onClick={() => onOpen(thread)} aria-label={cardLabel(thread)}>
+          <FeedImageWell thread={thread} wellClassName="moki-feed-cover moki-feed-cover--side" />
           <FeedSource thread={thread} />
-          <Text variant="title" tone={thread.unread ? 'ink' : 'muted'} className="moki-feed-title--featured">
+          <Text variant="title" tone={thread.unread ? 'ink' : 'muted'} className={titleClass}>
+            {titleOf(thread)}
+          </Text>
+        </button>
+      </GlassPane>
+    )
+  }
+  const coverClass =
+    variant === 'spotlight' ? 'moki-feed-cover--spotlight' : 'moki-feed-cover--featured'
+  const textClass =
+    variant === 'spotlight' ? 'moki-feed-text--spotlight' : 'moki-feed-text--featured'
+  return (
+    <GlassPane className="moki-feed-card moki-feed-card--large">
+      <button type="button" className="moki-feed-hit" onClick={() => onOpen(thread)} aria-label={cardLabel(thread)}>
+        <FeedImageWell thread={thread} wellClassName={`moki-feed-cover ${coverClass}`} />
+        <span className={`moki-feed-text ${textClass}`}>
+          <FeedSource thread={thread} />
+          <Text variant="title" tone={thread.unread ? 'ink' : 'muted'} className={titleClass}>
             {titleOf(thread)}
           </Text>
           <Text variant="body" tone="muted" className="moki-feed-snippet">
@@ -101,48 +191,71 @@ function FeaturedCard({
   )
 }
 
-function SideCard({
-  thread,
+function FeedSectionView({
+  section,
+  index,
   onOpen
 }: {
-  thread: ThreadSummary
+  section: FeedSection
+  index: number
   onOpen: (thread: ThreadSummary) => void
-}): React.JSX.Element {
-  const sender = senderNameOf(thread)
-  return (
-    <GlassPane className="moki-feed-side-card">
-      <button type="button" className="moki-feed-hit" onClick={() => onOpen(thread)} aria-label={cardLabel(thread)}>
-        <span className="moki-feed-cover moki-feed-cover--side" style={coverStyle(sender)} aria-hidden="true" />
-        <FeedSource thread={thread} />
-        <Text variant="title" tone={thread.unread ? 'ink' : 'muted'} className="moki-feed-title--side">
-          {titleOf(thread)}
-        </Text>
-      </button>
-    </GlassPane>
-  )
-}
-
-function CompactCard({
-  thread,
-  onOpen
-}: {
-  thread: ThreadSummary
-  onOpen: (thread: ThreadSummary) => void
-}): React.JSX.Element {
-  const sender = senderNameOf(thread)
-  return (
-    <GlassPane className="moki-feed-compact">
-      <button type="button" className="moki-feed-hit moki-feed-hit--row" onClick={() => onOpen(thread)} aria-label={cardLabel(thread)}>
-        <span className="moki-feed-thumb" style={coverStyle(sender)} aria-hidden="true" />
-        <span className="moki-feed-compact-text">
-          <FeedSource thread={thread} />
-          <Text variant="title" tone={thread.unread ? 'ink' : 'muted'} className="moki-feed-title--compact">
-            {titleOf(thread)}
-          </Text>
-        </span>
-      </button>
-    </GlassPane>
-  )
+}): React.JSX.Element | null {
+  const [a, b, c] = section.threads
+  switch (section.kind) {
+    case 'lead':
+      if (a === undefined) return null
+      return (
+        <div className="moki-feed-top">
+          <FeedCard thread={a} variant="featured" onOpen={onOpen} />
+          <div className="moki-feed-side">
+            {b === undefined ? null : <FeedCard thread={b} variant="side" onOpen={onOpen} />}
+            {c === undefined ? null : <FeedCard thread={c} variant="side" onOpen={onOpen} />}
+          </div>
+        </div>
+      )
+    case 'lead-flip':
+      if (a === undefined || c === undefined) return null
+      return (
+        <div className="moki-feed-top moki-feed-top--flip">
+          <div className="moki-feed-side">
+            <FeedCard thread={a} variant="side" onOpen={onOpen} />
+            {b === undefined ? null : <FeedCard thread={b} variant="side" onOpen={onOpen} />}
+          </div>
+          <FeedCard thread={c} variant="featured" onOpen={onOpen} />
+        </div>
+      )
+    case 'trio':
+      return (
+        <div className="moki-feed-grid moki-feed-grid--trio">
+          {section.threads.map((thread) => (
+            <FeedCard key={`${thread.account}/${thread.id}`} thread={thread} variant="side" onOpen={onOpen} />
+          ))}
+        </div>
+      )
+    case 'duo':
+      return (
+        <div className="moki-feed-grid moki-feed-grid--duo">
+          {section.threads.map((thread) => (
+            <FeedCard key={`${thread.account}/${thread.id}`} thread={thread} variant="side" onOpen={onOpen} />
+          ))}
+        </div>
+      )
+    case 'spotlight':
+      if (a === undefined) return null
+      return (
+        <div className="moki-feed-spotlight-wrap">
+          <FeedCard thread={a} variant="spotlight" onOpen={onOpen} />
+        </div>
+      )
+    case 'compact':
+      return (
+        <div className="moki-feed-grid moki-feed-grid--trio" data-testid={`feed-compact-row-${index}`}>
+          {section.threads.map((thread) => (
+            <FeedCard key={`${thread.account}/${thread.id}`} thread={thread} variant="compact" onOpen={onOpen} />
+          ))}
+        </div>
+      )
+  }
 }
 
 /* The shared bundle suite renders FeedLens without a ShellProvider; the
@@ -155,10 +268,11 @@ function useToggleInspector(): () => void {
   }
 }
 
-/* Feed lens: the psymail/feed tab as an editorial grid (Figma 348:4608) —
- * one featured story, two side cards, then compact rows — instead of the
- * bundle two-pane. Tabs filter client-side; a card opens the read-only
- * thread in a floating peek overlay. */
+/* Feed lens: the psymail/feed tab as an editorial grid —
+ * a content-seeded rotation of lead / lead-flip / trio / duo / spotlight
+ * blocks with a single compact strip per cycle — instead of the bundle
+ * two-pane. Tabs filter client-side; a card opens the read-only thread in
+ * a floating peek overlay. */
 export function FeedLens(): React.JSX.Element {
   const [tab, setTab] = useState<FeedTab>('all')
   const [peek, setPeek] = useState<ThreadSelection | null>(null)
@@ -173,6 +287,8 @@ export function FeedLens(): React.JSX.Element {
     if (tab === 'saved') return inbox.threads.filter((thread) => thread.pinned)
     return inbox.threads
   }, [tab, inbox.threads])
+
+  const sections = useMemo(() => buildFeedSections(visible), [visible])
 
   /* Filtered tabs see only loaded pages, so an empty visible list with pages
    * still unfetched must not read as clear: keep advancing until a matching
@@ -314,9 +430,6 @@ export function FeedLens(): React.JSX.Element {
       </div>
     )
   } else {
-    const featured = visible[0]
-    const side = visible.slice(1, 3)
-    const more = visible.slice(3)
     const bannerParts: string[] = []
     if (inbox.authExpired.length > 0) {
       bannerParts.push(`${inbox.authExpired.length} sign-in${inbox.authExpired.length === 1 ? '' : 's'} expired`)
@@ -335,18 +448,18 @@ export function FeedLens(): React.JSX.Element {
             <Text variant="small">{bannerParts.join(' · ')}</Text>
           </div>
         ) : null}
-        <div className="moki-feed-top">
-          {featured === undefined ? null : <FeaturedCard thread={featured} onOpen={open} />}
-          <div className="moki-feed-side" data-testid="feed-side">
-            {side.map((thread) => (
-              <SideCard key={`${thread.account}/${thread.id}`} thread={thread} onOpen={open} />
-            ))}
-          </div>
-        </div>
+        {/* Sections ride through the primitive as rows, so the sentinel,
+          * loading and error rows keep working — a degenerate empty instance
+          * would void the stable-key and endLabel contracts. */}
         <InfiniteList
-          items={more}
-          keyOf={(thread) => `${thread.account}/${thread.id}`}
-          renderItem={(thread) => <CompactCard thread={thread} onOpen={open} />}
+          items={sections}
+          keyOf={(section, index) => {
+            const first = section.threads[0]
+            return first === undefined
+              ? `empty-${index}`
+              : `${section.kind}-${first.account}/${first.id}-${index}`
+          }}
+          renderItem={(section, index) => <FeedSectionView section={section} index={index} onOpen={open} />}
           label="More stories"
           hasMore={hasNextPage}
           onLoadMore={() => {
@@ -357,8 +470,8 @@ export function FeedLens(): React.JSX.Element {
           onRetry={() => {
             void fetchNextPage()
           }}
-          className="moki-feed-more"
-          data-testid="feed-more"
+          className="moki-feed-sections"
+          data-testid="feed-sections"
         />
       </>
     )
@@ -394,7 +507,7 @@ export function FeedLens(): React.JSX.Element {
               <IconButton icon="x" label="Close preview" onClick={() => setPeek(null)} autoFocus />
             </div>
             <div className="moki-feed-peek-thread">
-              <ThreadPane selection={peek} />
+              <ThreadPane selection={peek} anchor="top" />
             </div>
           </GlassPane>
         </div>

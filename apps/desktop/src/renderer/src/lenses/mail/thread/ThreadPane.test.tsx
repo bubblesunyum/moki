@@ -42,11 +42,11 @@ function mockMokiCall(impl: (method: unknown, params: unknown) => Promise<unknow
   return call
 }
 
-function renderPane(selection: { account: string; id: string } | null) {
+function renderPane(selection: { account: string; id: string } | null, anchor?: 'top' | 'bottom') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const ui: ReactElement = (
     <QueryClientProvider client={client}>
-      <ThreadPane selection={selection} />
+      <ThreadPane selection={selection} anchor={anchor} />
     </QueryClientProvider>
   )
   const rendered = render(ui)
@@ -147,6 +147,35 @@ describe('ThreadPane', () => {
       expect(screen.getByTestId('thread-subject').textContent).toContain('Second thread')
     )
     await waitFor(() => expect(screen.getByTestId('thread-scroll').scrollTop).toBe(500))
+    scrollHeight.mockRestore()
+  })
+
+  it('top anchor starts at the first line for the feed peek', async () => {
+    mockMokiCall(async () => THREAD)
+    renderPane({ account: 'me@gmail.com', id: 't1' }, 'top')
+    await screen.findByTestId('thread-subject')
+    expect(screen.getByTestId('thread-pane').classList.contains('moki-thread--top')).toBe(true)
+    await waitFor(() => expect(screen.getByTestId('thread-scroll').scrollTop).toBe(0))
+  })
+
+  it('re-scrolls when the same thread retargets between anchors', async () => {
+    mockMokiCall(async () => THREAD)
+    const scrollHeight = vi
+      .spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
+      .mockReturnValue(500)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const pane = ({ anchor }: { anchor: 'top' | 'bottom' }): ReactElement => (
+      <QueryClientProvider client={client}>
+        <ThreadPane selection={{ account: 'me@gmail.com', id: 't1' }} anchor={anchor} />
+      </QueryClientProvider>
+    )
+    const view = render(pane({ anchor: 'bottom' }))
+    await screen.findByTestId('thread-subject')
+    await waitFor(() => expect(screen.getByTestId('thread-scroll').scrollTop).toBe(500))
+
+    // Same thread, new anchor: the inbox footer becomes the peek's first line.
+    view.rerender(pane({ anchor: 'top' }))
+    await waitFor(() => expect(screen.getByTestId('thread-scroll').scrollTop).toBe(0))
     scrollHeight.mockRestore()
   })
 })

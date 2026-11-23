@@ -7,12 +7,16 @@ import './ThreadPane.css'
 
 export interface ThreadPaneProps {
   selection: ThreadSelection | null
+  /* Where a newly-selected thread lands: conversations stay bottom-anchored
+   * (newest at the bottom), while the feed peek opens at the top so a
+   * single newsletter reads from its first line instead of its footer. */
+  anchor?: 'top' | 'bottom'
 }
 
 /* Read-only email thread: subject header, then one card per message, newest
  * at the bottom. The list worker owns selection state and renders this in
  * the right GlassPane. */
-export function ThreadPane({ selection }: ThreadPaneProps): React.JSX.Element {
+export function ThreadPane({ selection, anchor = 'bottom' }: ThreadPaneProps): React.JSX.Element {
   const query = useRpcQuery('mail.getThread', selection ?? undefined, {
     enabled: selection != null
   })
@@ -21,22 +25,26 @@ export function ThreadPane({ selection }: ThreadPaneProps): React.JSX.Element {
   const selectionKey = selection == null ? '' : `${selection.account}/${selection.id}`
   const scrolledKeyRef = useRef('')
 
-  // Scroll to the bottom only when the selected thread changes — a refetch
-  // of the same thread (new reply arriving, polling) must not yank the
-  // scroll position. The effect runs once the new thread's data is in.
+  // Scroll only when the selected thread changes — a refetch of the same
+  // thread (new reply arriving, polling) must not yank the scroll position.
+  // The effect runs once the new thread's data is in. Bottom anchor shows
+  // the newest message; top anchor (feed peek) starts at the first line.
+  // The anchor rides in the key so retargeting the same thread (inbox pane
+  // ↔ peek) re-scrolls instead of holding the other end's position.
   useEffect(() => {
     if (selectionKey === '') {
       scrolledKeyRef.current = ''
       return
     }
     if (thread == null) return
-    if (scrolledKeyRef.current === selectionKey) return
-    scrolledKeyRef.current = selectionKey
+    const scrolledKey = `${selectionKey}#${anchor}`
+    if (scrolledKeyRef.current === scrolledKey) return
+    scrolledKeyRef.current = scrolledKey
     const el = scrollRef.current
     if (el != null) {
-      el.scrollTop = el.scrollHeight
+      el.scrollTop = anchor === 'top' ? 0 : el.scrollHeight
     }
-  }, [selectionKey, thread])
+  }, [selectionKey, thread, anchor])
 
   if (selection == null) {
     return (
@@ -81,7 +89,7 @@ export function ThreadPane({ selection }: ThreadPaneProps): React.JSX.Element {
   )
 
   return (
-    <div className="moki-thread" data-testid="thread-pane">
+    <div className={`moki-thread${anchor === 'top' ? ' moki-thread--top' : ''}`} data-testid="thread-pane">
       <div className="moki-thread-scroll" ref={scrollRef} data-testid="thread-scroll">
         <div className="moki-thread-history">
           <div className="moki-thread-subject" data-testid="thread-subject">

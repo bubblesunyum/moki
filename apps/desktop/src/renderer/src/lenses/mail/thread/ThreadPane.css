@@ -14,13 +14,18 @@
 }
 
 /* Bottom-anchored: margin-top auto pins short threads to the bottom while
- * long threads still scroll from the top. */
+ * long threads still scroll from the top. The feed peek opts out via
+ * .moki-thread--top so a single newsletter starts at its first line. */
 .moki-thread-history {
   margin-top: auto;
   display: flex;
   flex-direction: column;
   gap: var(--moki-space-12);
   padding: var(--moki-space-12);
+}
+
+.moki-thread--top .moki-thread-history {
+  margin-top: 0;
 }
 
 /* Subject line: 15/500 muted (brief §5). */

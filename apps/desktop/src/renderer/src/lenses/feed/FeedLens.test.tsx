@@ -6,7 +6,7 @@ import type {
   ThreadDetail,
   ThreadSummary
 } from '../../../../../../../packages/protocol/src/index'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { RpcProvider } from '../../rpc/provider'
 import { ShellProvider } from '../../shell/ShellProvider'
@@ -159,7 +159,7 @@ function renderFeed(): void {
 }
 
 describe('FeedLens', () => {
-  it('requests psymail/feed and lays out featured, side and more slots', async () => {
+  it('requests psymail/feed and renders every thread in content-seeded sections', async () => {
     mockBridge([
       thread('t1', { unread: true }),
       thread('t2'),
@@ -172,27 +172,25 @@ describe('FeedLens', () => {
     expect(await screen.findByText('Subject t1')).toBeDefined()
     expect(seenLabels).toContain('psymail/feed')
 
-    // Slot mapping: first thread featured, next two side, the rest compact.
-    const featured = screen.getByTestId('feed-featured')
-    expect(within(featured).getByText('Subject t1')).toBeDefined()
-    // The snippet shows only on the featured card.
-    expect(within(featured).getByText('Snippet t1')).toBeDefined()
-    expect(screen.queryByText('Snippet t2')).toBeNull()
+    // Every thread renders exactly once across the sections.
+    for (const id of ['t1', 't2', 't3', 't4', 't5']) {
+      expect(screen.getAllByRole('button', { name: new RegExp(`Sender ${id}`) }).length).toBe(1)
+    }
 
-    const side = screen.getByTestId('feed-side')
-    expect(within(side).getByRole('button', { name: /Sender t2/ })).toBeDefined()
-    expect(within(side).getByRole('button', { name: /Sender t3/ })).toBeDefined()
-    expect(within(side).queryByRole('button', { name: /Sender t1/ })).toBeNull()
-    expect(within(side).queryByRole('button', { name: /Sender t4/ })).toBeNull()
-
-    const more = screen.getByTestId('feed-more')
-    expect(within(more).getByRole('button', { name: /Sender t4/ })).toBeDefined()
-    expect(within(more).getByRole('button', { name: /Sender t5/ })).toBeDefined()
-    expect(within(more).queryByRole('button', { name: /Sender t1/ })).toBeNull()
+    // At most one compact strip per cycle — the tail never decays into rows.
+    // Strips carry indexed testids (feed-compact-row-N) so the id stays
+    // unique per render; the regex counts them all.
+    expect(screen.queryAllByTestId(/feed-compact-row-/).length).toBeLessThanOrEqual(1)
 
     // Unread titles read ink, read titles muted.
-    expect(within(featured).getByText('Subject t1').classList.contains('tone-ink')).toBe(true)
-    expect(within(side).getByText('Subject t2').classList.contains('tone-muted')).toBe(true)
+    expect(screen.getByText('Subject t1').classList.contains('tone-ink')).toBe(true)
+    expect(screen.getByText('Subject t2').classList.contains('tone-muted')).toBe(true)
+
+    // Unread threads carry the avatar dot; read threads do not.
+    const unreadButton = screen.getByRole('button', { name: /Sender t1/ })
+    expect(unreadButton.querySelector('.moki-avatar-indicator')).not.toBeNull()
+    const readButton = screen.getByRole('button', { name: /Sender t2/ })
+    expect(readButton.querySelector('.moki-avatar-indicator')).toBeNull()
   })
 
   it('reads an empty subject as "(no subject)" like psymail', async () => {
@@ -273,14 +271,110 @@ describe('FeedLens', () => {
     // Closing returns to the grid.
     fireEvent.click(screen.getByRole('button', { name: 'Close preview' }))
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getByTestId('feed-featured')).toBeDefined()
+    expect(screen.getByText('Subject t1')).toBeDefined()
 
     // Esc closes it too.
     fireEvent.click(screen.getByRole('button', { name: /Sender t1/ }))
     await screen.findByRole('dialog')
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getByTestId('feed-featured')).toBeDefined()
+    expect(screen.getByText('Subject t1')).toBeDefined()
+  })
+
+  it('opens the peek top-anchored and near-full-bleed', async () => {
+    mockBridge([thread('t1', { unread: true })])
+    renderFeed()
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: /Sender t1/ }))
+
+    const dialog = await screen.findByRole('dialog')
+    // Top anchor: the thread starts at its first line, never pinned bottom.
+    expect(within(dialog).getByTestId('thread-pane').classList.contains('moki-thread--top')).toBe(true)
+  })
+
+  it('sizes the content and peek from the stylesheet', () => {
+    // Static source assertions (the token-bound test below follows the same
+    // pattern): jsdom lays nothing out, so widths live here, not in pixels.
+    // Patterns stay whitespace-tolerant so formatting-only edits hold green.
+    expect(feedCss).toMatch(/\.moki-feed-content\s*\{[^}]*max-width:\s*1080px/)
+    expect(feedCss).toMatch(/\.moki-feed-peek\s*\{[^}]*width:\s*min\(1160px,\s*100%\)/)
+    expect(feedCss).toMatch(/\.moki-feed-peek\s*\{[^}]*height:\s*min\(860px,\s*100%\)/)
+  })
+
+  it('shows email images over the gradient when the body carries one', async () => {
+    const photo = 'https://example.com/photo.jpg'
+    const htmlThreads = [thread('t1')]
+    const detailById = new Map(
+      htmlThreads.map((t) => [
+        `${t.account}/${t.id}`,
+        {
+          id: t.id,
+          account: t.account,
+          subject: t.subject,
+          messages: [
+            {
+              id: 'm1',
+              from: t.from,
+              to: [],
+              cc: [],
+              date: t.date,
+              html: `<p>Hello</p><img src="${photo}">`,
+              text: null,
+              isFromMe: false
+            }
+          ]
+        }
+      ])
+    )
+    // Probe every candidate as a real photo so the hook picks it.
+    const RealImage = globalThis.Image
+    class ProbeImage {
+      naturalWidth = 400
+      naturalHeight = 300
+      referrerPolicy = ''
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.())
+      }
+    }
+    vi.stubGlobal('Image', ProbeImage as unknown as typeof Image)
+    Object.defineProperty(window, 'moki', {
+      value: {
+        call: (method: string) => {
+          if (method === 'accounts.list') {
+            const result: AccountsListResult = {
+              accounts: [{ address: 'bubbles@example.com', name: 'Bubbles', status: 'ok' }],
+              psymailImport: 'done'
+            }
+            return Promise.resolve(result)
+          }
+          if (method === 'mail.listThreads') {
+            const result: MailListThreadsResult = { threads: htmlThreads, unreachable: [], authExpired: [] }
+            return Promise.resolve(result)
+          }
+          if (method === 'mail.getThread') {
+            return Promise.resolve(detailById.get('bubbles@example.com/t1'))
+          }
+          return Promise.reject(new Error('unexpected method'))
+        },
+        on: () => () => {},
+        openExternal: () => Promise.resolve()
+      },
+      configurable: true
+    })
+    try {
+      renderFeed()
+      expect(await screen.findByText('Subject t1')).toBeDefined()
+      await waitFor(() => {
+        const img = document.querySelector('.moki-feed-well-img') as HTMLImageElement | null
+        expect(img?.getAttribute('src')).toBe(photo)
+      })
+    } finally {
+      vi.unstubAllGlobals()
+      if (RealImage !== undefined) globalThis.Image = RealImage
+    }
   })
 
   it('parks on the retry state instead of re-advancing when the next page persistently fails', async () => {
