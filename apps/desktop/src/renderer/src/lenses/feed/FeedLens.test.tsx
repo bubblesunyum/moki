@@ -209,35 +209,129 @@ describe('FeedLens', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined()
   })
 
-  it('surfaces unreachable accounts as a toolbar status icon, not a grid banner', async () => {
+  it('surfaces unreachable accounts as a toolbar status popover with a retry', async () => {
     mockBridge([thread('t1')], { unreachable: ['work@example.com'] })
     renderFeed()
 
     expect(await screen.findByText('Subject t1')).toBeDefined()
-    // The grid carries no banner row; the diagnosis lives on the toolbar.
+    // The grid carries no banner row; the diagnosis lives behind the icon.
     expect(screen.queryByRole('note')).toBeNull()
     const status = screen.getByRole('button', { name: 'Feed status: 1 unreachable' })
-    expect(status.getAttribute('title')).toContain('work@example.com')
-    expect(status.getAttribute('title')).toContain('Click to retry.')
+    expect(status.getAttribute('aria-haspopup')).toBe('dialog')
 
-    // Clicking retries the feed and account queries.
-    const callsBefore = seenLabels.length
+    // The icon opens a dialog naming the account and the meaning; its
+    // Retry button refetches the feed and account queries and closes it.
     fireEvent.click(status)
+    const dialog = await screen.findByRole('dialog', { name: 'Feed status: 1 unreachable' })
+    expect(within(dialog).getByText(/work@example.com/)).toBeDefined()
+    expect(within(dialog).getByText(/connection problem/i)).toBeDefined()
+    const callsBefore = seenLabels.length
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }))
     await waitFor(() => {
       expect(seenLabels.length).toBeGreaterThan(callsBefore)
     })
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('marks a pure expired-sign-in status as information, not a retry', async () => {
+  it('treats a pure expired-sign-in status as information, not a retry', async () => {
     mockBridge([thread('t1')], { authExpired: ['b@example.com'] })
     renderFeed()
 
     expect(await screen.findByText('Subject t1')).toBeDefined()
     const status = screen.getByRole('button', { name: 'Feed status: 1 sign-in expired' })
-    expect(status.getAttribute('title')).toContain('open Psymail')
-    // Retry cannot restore a sign-in: the control reads as inert, like the
-    // search placeholder, instead of promising a click that does nothing.
-    expect(status.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(status)
+    const dialog = await screen.findByRole('dialog', { name: 'Feed status: 1 sign-in expired' })
+    expect(within(dialog).getByText(/open Psymail/i)).toBeDefined()
+    // Retry cannot restore a sign-in: no promise of one in the dialog.
+    expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it('dismisses the status popover on Escape and returns focus to the icon', async () => {
+    mockBridge([thread('t1')], { unreachable: ['work@example.com'] })
+    renderFeed()
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Feed status: 1 unreachable' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Feed status: 1 unreachable' })
+    )
+  })
+
+  it('never reopens the popover on its own after a retry heals the account', async () => {
+    // Mutable pages: page 1 starts unreachable, heals on the retry's
+    // refetch, and a later page (the Unread tab's load-more) fails a
+    // different account. The popover must not pop back open at its stale
+    // position when the new status arrives — only a click opens it.
+    let firstPageUnreachable: string[] = ['a@example.com']
+    const detailById = new Map(
+      [thread('t1'), thread('t2')].map((t) => [`${t.account}/${t.id}`, threadDetail(t)])
+    )
+    seenLabels.length = 0
+    Object.defineProperty(window, 'moki', {
+      value: {
+        call: (method: string, params?: { label?: unknown; cursor?: unknown }) => {
+          if (method === 'accounts.list') {
+            const result: AccountsListResult = {
+              accounts: [{ address: 'bubbles@example.com', name: 'Bubbles', status: 'ok' }],
+              psymailImport: 'done'
+            }
+            return Promise.resolve(result)
+          }
+          if (method === 'mail.listThreads') {
+            seenLabels.push(params?.label)
+            const cursor = params?.cursor
+            const result: MailListThreadsResult =
+              cursor === undefined
+                ? {
+                    threads: [thread('t1')],
+                    unreachable: firstPageUnreachable,
+                    authExpired: [],
+                    next: { 'bubbles@example.com': 'page-2' }
+                  }
+                : { threads: [thread('t2')], unreachable: ['b@example.com'], authExpired: [] }
+            return Promise.resolve(result)
+          }
+          if (method === 'mail.getThread') {
+            const key = `${(params as { account: string; id: string }).account}/${(params as { account: string; id: string }).id}`
+            return Promise.resolve(
+              detailById.get(key) ?? { id: 'x', account: 'y', subject: '', messages: [] }
+            )
+          }
+          return Promise.reject(new Error(`unexpected method ${method}`))
+        },
+        on: () => () => {},
+        openExternal: () => Promise.resolve()
+      },
+      configurable: true
+    })
+    renderFeed()
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Feed status: 1 unreachable' }))
+    const dialog = await screen.findByRole('dialog')
+
+    // The retry heals page 1: the status (and the popover with it) goes
+    // away on its own.
+    firstPageUnreachable = []
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Feed status: 1 unreachable' })).toBeNull()
+    })
+
+    // A later page fails a different account. The icon comes back — the
+    // popover must not come back with it.
+    fireEvent.click(screen.getByRole('radio', { name: 'Unread' }))
+    const nextIcon = await screen.findByRole('button', { name: 'Feed status: 1 unreachable' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    // The new icon opens a fresh popover naming the new account.
+    fireEvent.click(nextIcon)
+    const reopened = await screen.findByRole('dialog')
+    expect(within(reopened).getByText(/b@example\.com/)).toBeDefined()
   })
 
   it('filters All/Unread/Saved client-side, Saved matching pinned threads', async () => {
@@ -379,6 +473,17 @@ describe('FeedLens', () => {
     // Page two arrives on load without a tab switch — the knob feeds the
     // below-the-fold states (the compact strip) a capture then scrolls to.
     expect(await screen.findByText('Subject t2')).toBeDefined()
+  })
+
+  it('opens the status popover at rest when the capture knob asks for it', async () => {
+    window.history.replaceState({}, '', '/?mokiFeedStatus=work@example.com')
+    mockBridge([thread('t1')])
+    renderFeed()
+
+    // The knob fakes the account unreachable and opens the popover on
+    // mount, so a capture pins the surface without scripting a click.
+    const dialog = await screen.findByRole('dialog', { name: 'Feed status: 1 unreachable' })
+    expect(within(dialog).getByText(/work@example.com/)).toBeDefined()
   })
 
   it('shows email images over the gradient when the body carries one', async () => {

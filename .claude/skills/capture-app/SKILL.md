@@ -30,6 +30,9 @@ All compose; unknown values warn and keep the defaults.
   appears once enough threads have arrived; compose with
   `MOKI_SCROLL_TO=feed-compact-row-<section index>`). Unknown values warn
   and keep one page.
+- `MOKI_FEED_STATUS=<address>` — fake that account as unreachable and open
+  the toolbar status popover at rest, so a capture can pin the popover's
+  surface without scripting a click (e.g. `MOKI_FEED_STATUS=work@example.com`).
 - `MOKI_FIXTURES=1` — canned mail and accounts, no network, no sign-in, no
   macOS consent prompt. Drop it to see real Gmail.
 - `MOKI_THREAD=<id>` — select that thread instead of the first row, e.g.

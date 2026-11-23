@@ -1,6 +1,6 @@
 export { Avatar, AvatarBadge, avatarGradient, avatarInitials, avatarPaletteIndex, AVATAR_PALETTE_SIZE } from './Avatar'
 export type { AvatarBadgeAccent, AvatarBadgeProps, AvatarProps } from './Avatar'
-export { ContextMenu } from './ContextMenu'
+export { clampMenuPosition, CONTEXT_MENU_HEIGHT, CONTEXT_MENU_WIDTH, ContextMenu } from './ContextMenu'
 export type { ContextMenuItem, ContextMenuProps } from './ContextMenu'
 export { FIGMA_ICON_MAP, Icon } from './Icon'
 export type { FigmaIconName, IconProps } from './Icon'

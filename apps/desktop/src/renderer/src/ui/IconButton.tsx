@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, Ref } from 'react'
 import './IconButton.css'
 import { Icon, type FigmaIconName } from './Icon'
 
@@ -8,6 +8,9 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   iconSize?: number
   /** 'md' is 36px, 'sm' is 32px (panel toggles, collapsed-rail icons). */
   size?: 'md' | 'sm'
+  /** Focus return target for overlays this button opens (same pattern as
+   * Segment). */
+  ref?: Ref<HTMLButtonElement>
 }
 
 /* 36px icon button (window chrome, search, mic, toggles). Glyph defaults to
@@ -21,6 +24,7 @@ export function IconButton({
   size = 'md',
   className,
   type = 'button',
+  ref,
   ...rest
 }: IconButtonProps): React.JSX.Element {
   return (
@@ -29,6 +33,7 @@ export function IconButton({
       aria-label={label}
       title={label}
       {...rest}
+      ref={ref}
       className={['moki-icon-button', size === 'sm' ? 'moki-icon-button--sm' : null, className]
         .filter(Boolean)
         .join(' ')}

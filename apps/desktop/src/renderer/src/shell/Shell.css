@@ -2,7 +2,12 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--moki-space-12);
-  padding: var(--moki-space-12);
+  /* No vertical padding here: the content column runs to the window's
+   * top and bottom edges so lens scrolls (and their scrollbars) are
+   * full-height and toolbars float at the true top. The side columns
+   * carry their own 12px vertical insets instead, so the sidebar and
+   * inspector keep their breathing room without banding the window. */
+  padding: 0 var(--moki-space-12);
   height: 100vh;
   box-sizing: border-box;
 }

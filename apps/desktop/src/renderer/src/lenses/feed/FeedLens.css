@@ -88,6 +88,36 @@
   padding: var(--moki-space-24) 0;
 }
 
+/* Status popover: the diagnosis surface under the toolbar's status icon.
+ * The same overlay recipe as the context menu (ground fill, glass edge,
+ * popover shadow) — a surface the toolbar itself deliberately lacks. Fixed
+ * and z-50: over the toolbar and scroll, under the peek's backdrop (z-60).
+ * Focus lands on the container itself (tabIndex -1 in the TSX), so the
+ * outline stays off — it is a sink, not a control. */
+.moki-feed-status-popover {
+  position: fixed;
+  z-index: 50;
+  width: 300px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--moki-space-8);
+  padding: var(--moki-space-12);
+  border-radius: var(--moki-radius-control);
+  background: var(--moki-color-ground);
+  border: var(--moki-glass-edge);
+  box-shadow: var(--moki-popover-shadow);
+  outline: none;
+}
+
+.moki-feed-status-line {
+  white-space: normal;
+}
+
+.moki-feed-status-retry {
+  align-self: flex-start;
+}
+
 /* Lead: the featured story beside two side cards, centered at 1080 wide. */
 .moki-feed-top {
   width: 100%;

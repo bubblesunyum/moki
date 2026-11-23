@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { ThreadSummary } from '../../../../../../../packages/protocol/src/index'
 import {
   Avatar,
   avatarGradient,
+  clampMenuPosition,
   GlassPane,
   IconButton,
   InfiniteList,
@@ -48,6 +49,21 @@ function readCaptureFeedPages(): number {
   return pages
 }
 
+/* Capture override (dev only, via ?mokiFeedStatus=<address>): fakes that
+ * account as unreachable and opens the status popover at rest, so a
+ * capture can pin the popover's surface without scripting a click. The
+ * popover's own dismissal paths stay live — the capture simply never
+ * exercises them. */
+function readCaptureFeedStatus(): string | null {
+  try {
+    // `|| null` (not `?? null`): an empty value must read as unset, or
+    // the knob would fake an account with no name.
+    return new URLSearchParams(window.location.search).get('mokiFeedStatus')?.trim() || null
+  } catch {
+    return null
+  }
+}
+
 /* Text tabs (no icons): All vs client-side unread/saved filters.
  * Saved = thread.pinned. */
 const TAB_OPTIONS: SegmentOption[] = [
@@ -56,42 +72,137 @@ const TAB_OPTIONS: SegmentOption[] = [
   { value: 'saved', label: 'Saved' }
 ]
 
-/* The toolbar's quiet status word: what is wrong with the feed's sources
- * and what fixes it. Replaces the old top-of-grid banner, which named the
- * problem without a fix; the diagnosis now lives in the tooltip. The click
- * retries only what is retryable — an unreachable account or unavailable
- * account info. A pure expired-sign-in status is information instead
- * (retry cannot restore a sign-in; the tooltip sends the user to Psymail).
- * Null when every source is healthy — the toolbar carries nothing. */
+/* The toolbar's quiet status: what is wrong with the feed's sources and
+ * what fixes it, shown in a popover under the toolbar icon (a hover title
+ * can't be reached by keyboard or touch, and its fix-it text is exactly
+ * what a screen reader should hear read aloud from the dialog). The
+ * popover's Retry retries only what is retryable — an unreachable account
+ * or unavailable account info; a pure expired sign-in is information
+ * instead (retry cannot restore a sign-in, so the line sends the user to
+ * Psymail). Null when every source is healthy — the toolbar carries
+ * nothing. */
 function statusNote(
   unreachable: string[],
   authExpired: string[],
   accountsError: boolean
-): { label: string; title: string; retryable: boolean } | null {
-  const parts: string[] = []
+): { label: string; lines: string[]; retryable: boolean } | null {
+  const lines: string[] = []
   const labelParts: string[] = []
   if (unreachable.length > 0) {
     labelParts.push(`${unreachable.length} unreachable`)
-    parts.push(
-      `${unreachable.length} account${unreachable.length === 1 ? '' : 's'} (${unreachable.join(', ')}) unreachable — Moki couldn’t fetch its mail just now, usually a connection problem. Click to retry.`
+    lines.push(
+      `${unreachable.join(', ')} unreachable — Moki couldn’t fetch its mail just now, usually a connection problem.`
     )
   }
   if (authExpired.length > 0) {
     labelParts.push(`${authExpired.length} sign-in${authExpired.length === 1 ? '' : 's'} expired`)
-    parts.push(
-      `${authExpired.length} sign-in${authExpired.length === 1 ? '' : 's'} (${authExpired.join(', ')}) expired — open Psymail and sign in again to restore it.`
+    lines.push(
+      `${authExpired.join(', ')} — sign-in expired. Open Psymail and sign in again to restore it.`
     )
   }
   if (accountsError) {
     labelParts.push('account info unavailable')
-    parts.push('Account info unavailable — Moki couldn’t load it just now. Click to retry.')
+    lines.push('Account info unavailable — Moki couldn’t load it just now.')
   }
-  if (parts.length === 0) return null
+  if (lines.length === 0) return null
   return {
     label: `Feed status: ${labelParts.join(' · ')}`,
-    title: parts.join('\n'),
+    lines,
     retryable: unreachable.length > 0 || accountsError
   }
+}
+
+/* Footprint for clamping the status popover on screen — the same
+ * one-pair-of-numbers contract clampMenuPosition applies to menus. */
+const STATUS_POPOVER_WIDTH = 300
+const STATUS_POPOVER_HEIGHT = 150
+
+/* Place the popover under-right of the status icon, clamped on screen.
+ * Both call sites measure the anchor's rect themselves — the two sites
+ * differ in *when* (press time for the toggle, post-mount for the capture
+ * knob), so this stays a pure function of a measured rect. */
+function placeStatusPopover(rect: DOMRect): { x: number; y: number } {
+  return clampMenuPosition(
+    rect.right - STATUS_POPOVER_WIDTH,
+    rect.bottom + 8,
+    STATUS_POPOVER_WIDTH,
+    STATUS_POPOVER_HEIGHT
+  )
+}
+
+/* The status icon's popover: one quiet line per problem and a Retry only
+ * when something is retryable. Escape and an outside press dismiss; a
+ * press on the anchor button itself is not an outside press, so the
+ * button's own click can toggle the popover closed. The anchor arrives as
+ * a ref object (read inside the handler, never during render). */
+function FeedStatusPopover({
+  status,
+  anchorRef,
+  position,
+  onRetry,
+  onClose
+}: {
+  status: { label: string; lines: string[]; retryable: boolean }
+  anchorRef: RefObject<HTMLButtonElement | null>
+  position: { x: number; y: number }
+  onRetry: () => void
+  onClose: (refocus?: boolean) => void
+}): React.JSX.Element {
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const closeRef = useRef(onClose)
+  useEffect(() => {
+    closeRef.current = onClose
+  })
+  useEffect(() => {
+    /* The container is the focus sink, so Escape works without a pointer
+     * and screen readers land on the dialog itself; focus returns to the
+     * icon when the caller closes. The outside-press listener attaches
+     * post-commit, after the opening press has already happened; only a
+     * primary press returns focus — a right-click dismisses without
+     * yanking focus to the icon. */
+    rootRef.current?.focus()
+    const onPointerDown = (e: MouseEvent): void => {
+      const target = e.target as Node
+      if (target !== anchorRef.current && !rootRef.current?.contains(target)) {
+        closeRef.current(e.button === 0)
+      }
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    return () => document.removeEventListener('mousedown', onPointerDown)
+  }, [anchorRef])
+  return (
+    <div
+      ref={rootRef}
+      role="dialog"
+      aria-label={status.label}
+      tabIndex={-1}
+      className="moki-feed-status-popover"
+      style={{ left: position.x, top: position.y }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          closeRef.current()
+        }
+      }}
+    >
+      {status.lines.map((line) => (
+        <Text key={line} variant="small" as="div" className="moki-feed-status-line">
+          {line}
+        </Text>
+      ))}
+      {status.retryable ? (
+        <QuietButton
+          className="moki-feed-status-retry"
+          onClick={() => {
+            onRetry()
+            closeRef.current()
+          }}
+        >
+          Retry
+        </QuietButton>
+      ) : null}
+    </div>
+  )
 }
 
 function senderNameOf(thread: ThreadSummary): string {
@@ -403,8 +514,64 @@ export function FeedLens(): React.JSX.Element {
     void inbox.refetch()
     void accountsQuery.refetch()
   }
+  const [captureStatusAddress] = useState(readCaptureFeedStatus)
+  const status = statusNote(
+    captureStatusAddress == null
+      ? inbox.unreachable
+      : [...new Set([...inbox.unreachable, captureStatusAddress])],
+    inbox.authExpired,
+    accountsQuery.isError
+  )
 
-  const status = statusNote(inbox.unreachable, inbox.authExpired, accountsQuery.isError)
+  /* The status popover opens under its toolbar icon; the anchor's rect is
+   * captured at toggle time, so the dialog rides where the icon was when
+   * pressed (it is closed by Escape, an outside press, Retry, or the peek
+   * grabbing the click that opened it). */
+  const [statusPosition, setStatusPosition] = useState<{ x: number; y: number } | null>(null)
+  const statusButtonRef = useRef<HTMLButtonElement | null>(null)
+  const statusOpen = statusPosition != null
+  const closeStatusPopover = (refocus = true): void => {
+    setStatusPosition(null)
+    if (refocus) statusButtonRef.current?.focus()
+  }
+  const toggleStatusPopover = (): void => {
+    if (statusPosition != null) {
+      closeStatusPopover()
+      return
+    }
+    const anchor = statusButtonRef.current
+    if (anchor == null) return
+    setStatusPosition(placeStatusPopover(anchor.getBoundingClientRect()))
+  }
+  /* A successful retry makes `status` itself go null, unmounting the
+   * popover without anyone pressing Escape — the stored position must go
+   * with it, or the NEXT account failure would pop the dialog open on its
+   * own at the old coordinates. */
+  useEffect(() => {
+    if (status == null) setStatusPosition(null)
+  }, [status])
+  /* The popover is fixed to the viewport while its anchor rides the
+   * toolbar: a resize moves the icon without moving the dialog, so
+   * re-measure rather than let it drift off its anchor. */
+  useEffect(() => {
+    if (!statusOpen) return
+    const onResize = (): void => {
+      const anchor = statusButtonRef.current
+      if (anchor == null) return
+      setStatusPosition(placeStatusPopover(anchor.getBoundingClientRect()))
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [statusOpen])
+  /* The capture knob opens the popover at rest: the anchor's rect only
+   * exists after the icon mounted, so this measures on mount instead of
+   * at press time. */
+  useEffect(() => {
+    if (captureStatusAddress == null) return
+    const anchor = statusButtonRef.current
+    if (anchor == null) return
+    setStatusPosition(placeStatusPopover(anchor.getBoundingClientRect()))
+  }, [captureStatusAddress])
 
   const peekThread =
     peek == null
@@ -550,16 +717,26 @@ export function FeedLens(): React.JSX.Element {
         <span className="moki-feed-toolbar-spacer" aria-hidden="true" />
         {status == null ? null : (
           <IconButton
+            ref={statusButtonRef}
             icon="notifications"
             label={status.label}
-            title={status.title}
-            onClick={status.retryable ? retryAll : undefined}
-            aria-disabled={status.retryable ? undefined : true}
+            aria-haspopup="dialog"
+            aria-expanded={statusPosition != null}
+            onClick={toggleStatusPopover}
           />
         )}
         <IconButton icon="search" label="Search feed" aria-disabled="true" />
         <IconButton icon="sidebar-right" label="Toggle inspector" onClick={toggleInspector} />
       </div>
+      {status != null && statusPosition != null ? (
+        <FeedStatusPopover
+          status={status}
+          anchorRef={statusButtonRef}
+          position={statusPosition}
+          onRetry={retryAll}
+          onClose={closeStatusPopover}
+        />
+      ) : null}
       <div className="moki-feed-scroll" data-testid="feed-scroll" inert={peek != null}>
         <div className="moki-feed-content">{body}</div>
       </div>
