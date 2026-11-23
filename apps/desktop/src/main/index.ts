@@ -9,7 +9,7 @@ import { setupZenCookieImport } from './zenCookies'
 
 let helper: HelperProcess | null = null
 
-function createWindow(): void {
+function createWindow(options: { activate?: boolean } = {}): void {
   const win = new BrowserWindow({
     width: 1600,
     height: 980,
@@ -32,7 +32,14 @@ function createWindow(): void {
   if (!app.isPackaged) captureWhenSettled(win, () => app.quit())
 
   win.once('ready-to-show', () => {
-    win.show()
+    /* Dev launches must not steal focus: an agent's capture run, or a main
+     * process rebuild under `pnpm dev`, reopens this window while the user
+     * may be working in another app. showInactive paints it in place
+     * without activating Moki. The packaged app, and a dock-icon activate
+     * (an explicit "bring it to me"), still show and focus normally. */
+    const activate = options.activate ?? app.isPackaged
+    if (activate) win.show()
+    else win.showInactive()
   })
 
   const rendererUrl = process.env['ELECTRON_RENDERER_URL']
@@ -49,18 +56,22 @@ function createWindow(): void {
 /* Single-instance gate: two Electron copies sharing persist:moki-websites
  * corrupt Notion IndexedDB with concurrent writes. The second copy quits
  * here — before any window exists and before the session is ever touched —
- * and hands off to the first via second-instance (focus, never a new
- * window). Everything below runs only in the lock holder, so a window is
- * never created with zero guards. */
+ * and hands off to the first via second-instance (an order-front, never a
+ * new window). Everything below runs only in the lock holder, so a window
+ * is never created with zero guards. */
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
     const first = BrowserWindow.getAllWindows()[0]
-    if (first && !first.isDestroyed()) {
-      if (first.isMinimized()) first.restore()
-      first.focus()
-    }
+    if (!first || first.isDestroyed()) return
+    if (first.isMinimized()) first.restore()
+    /* A second dev launch (a rebuild, a re-run) brings the window forward
+     * without activating Moki — the same rule as the first launch, so
+     * neither steals focus from whatever app the user is typing in.
+     * Launching the packaged app is a real "open it". */
+    if (app.isPackaged) first.focus()
+    else first.showInactive()
   })
 
   void app.whenReady().then(() => {
@@ -99,7 +110,7 @@ if (!app.requestSingleInstanceLock()) {
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
-        createWindow()
+        createWindow({ activate: true })
       }
     })
   })

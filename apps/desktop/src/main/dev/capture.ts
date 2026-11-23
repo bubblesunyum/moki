@@ -140,9 +140,13 @@ export function captureWhenSettled(win: BrowserWindow, quit: () => void): void {
   win.webContents.once('did-finish-load', () => {
     setTimeout(async () => {
       try {
+        /* Sampled before the awaits below: a click while the PNG is being
+         * written must not make this line report a focus state the capture
+         * never saw. */
+        const focused = win.isFocused()
         const image = await win.webContents.capturePage()
         await writeFile(path, image.toPNG())
-        console.log(`[capture] wrote ${path}`)
+        console.log(`[capture] wrote ${path} (window focused: ${focused})`)
       } catch (err) {
         console.error(`[capture] failed: ${String(err)}`)
       }

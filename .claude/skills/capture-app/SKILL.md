@@ -8,6 +8,16 @@ description: Screenshot the real Moki app (Electron + helper) for verification o
 The app photographs its own page, so this works with the display locked or
 asleep (OS screen capture does not).
 
+**The dev window opens without taking focus.** Unpackaged launches show
+inactively (`showInactive`), so a capture — or a rebuild that reopens the
+window — never pulls the user out of whatever app they were typing in. A
+second dev launch does the same. Click the window to interact with it. The
+capture log says whether the window was focused:
+
+```
+[capture] wrote …/app.png (window focused: false)
+```
+
 ```bash
 pkill -f "/dev/moki/node_modules/.pnpm/electron"; pkill -f electron-vite   # stale instances
 MOKI_FIXTURES=1 MOKI_CAPTURE=$PWD/.tmp/app.png MOKI_CAPTURE_QUIT=1 \
