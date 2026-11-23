@@ -1,0 +1,301 @@
+/* Feed lens: the psymail/feed tab as an editorial grid (Figma 348:4608) —
+ * one featured story, two side cards, then compact rows. Own layout; never
+ * import ../mail/InboxLayout.css. Raw rgba() is limited to the cover-glow
+ * and peek-backdrop overlays, which have no token equivalent; the 6px
+ * compact-text gap matches the Figma node gap. */
+
+.moki-feed-lens {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--moki-space-12);
+}
+
+/* Toolbar: glass bar with a Quiet-fill segment track (variant="track"); the
+ * selected tab uses Selection · lit. Two-class override so the lit fill
+ * beats the segment base (cf .moki-docs-sidebar-pin). */
+.moki-feed-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--moki-space-8);
+  padding: var(--moki-space-2);
+}
+
+.moki-feed-toolbar .moki-segment.selected-lit {
+  background: var(--moki-selection-fill);
+  border: var(--moki-selection-edge);
+  box-shadow: var(--moki-selection-shadow);
+}
+
+.moki-feed-toolbar-spacer {
+  flex: 1;
+}
+
+.moki-feed-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.moki-feed-content {
+  width: 100%;
+  max-width: 1411px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--moki-space-12);
+  padding-bottom: var(--moki-space-24);
+}
+
+.moki-feed-state {
+  display: flex;
+  justify-content: center;
+  padding: var(--moki-space-24) 0;
+}
+
+.moki-feed-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--moki-space-8);
+  color: var(--moki-color-faint);
+}
+
+/* Top: the featured story beside two side cards, centered at 1080 wide. */
+.moki-feed-top {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 440px;
+  gap: var(--moki-space-12);
+  align-items: stretch;
+}
+
+.moki-feed-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moki-space-12);
+  min-width: 0;
+}
+
+/* Cards are buttons over glass: reset the native button, keep the glass. */
+.moki-feed-hit {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.moki-feed-hit:focus-visible {
+  outline: 1px solid var(--moki-accent-cyan);
+  outline-offset: 2px;
+}
+
+.moki-feed-featured {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.moki-feed-cover {
+  display: block;
+  position: relative;
+  overflow: hidden;
+}
+
+/* Glow ellipses over the deterministic sender gradient. */
+.moki-feed-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(220px 140px at 18% 12%, rgba(255, 255, 255, 0.28), transparent 70%),
+    radial-gradient(260px 180px at 85% 90%, rgba(255, 255, 255, 0.16), transparent 70%);
+}
+
+.moki-feed-cover--featured {
+  height: 380px;
+}
+
+.moki-feed-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.moki-feed-text--featured {
+  gap: var(--moki-space-12);
+  padding: 0 20px 20px;
+}
+
+.moki-feed-side-card {
+  min-width: 0;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--moki-space-12);
+}
+
+/* Side cards stack cover, source and title inside one hit area: the button
+ * itself is the flex column so the 12px rhythm applies (a bare block would
+ * collapse the side-card gap and kiss the title to the source line). */
+.moki-feed-side-card .moki-feed-hit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moki-space-12);
+}
+
+.moki-feed-cover--side {
+  height: 160px;
+  border-radius: var(--moki-radius-row);
+}
+
+.moki-feed-source {
+  display: flex;
+  align-items: center;
+  gap: var(--moki-space-8);
+  min-width: 0;
+}
+
+.moki-feed-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.moki-feed-source-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Titles render through Text (lens-title + tone); the modifiers keep only
+ * their sizes so read/unread tone keeps working. */
+.moki-feed-title {
+  font-family: var(--moki-font);
+  font-weight: 700;
+  line-height: normal;
+}
+
+.moki-feed-title--featured {
+  font-size: 24px;
+}
+
+.moki-feed-title--side {
+  font-size: 15px;
+}
+
+.moki-feed-title--compact {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* More: the remaining threads as compact rows in a responsive strip. The
+ * InfiniteList sentinel and status rows span the full grid width. */
+.moki-feed-more {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: var(--moki-space-12);
+}
+
+.moki-feed-more > .moki-infinite-list-sentinel,
+.moki-feed-more > .moki-infinite-list-status {
+  grid-column: 1 / -1;
+}
+
+.moki-feed-compact {
+  min-width: 0;
+  padding: 16px;
+}
+
+.moki-feed-hit--row {
+  display: flex;
+  align-items: center;
+  gap: var(--moki-space-12);
+}
+
+.moki-feed-thumb {
+  width: 64px;
+  height: 64px;
+  flex: none;
+  display: block;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--moki-radius-row);
+}
+
+.moki-feed-thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(48px 40px at 25% 20%, rgba(255, 255, 255, 0.28), transparent 70%);
+}
+
+.moki-feed-compact-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Peek: the read-only thread floats over the grid in glass. */
+.moki-feed-peek-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.moki-feed-peek {
+  width: min(720px, 100%);
+  height: min(680px, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.moki-feed-peek-bar {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--moki-space-8);
+}
+
+.moki-feed-peek-thread {
+  flex: 1;
+  min-height: 0;
+}
+
+@media (max-width: 1024px) {
+  .moki-feed-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .moki-feed-side {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  }
+
+  .moki-feed-cover--featured {
+    height: 280px;
+  }
+}

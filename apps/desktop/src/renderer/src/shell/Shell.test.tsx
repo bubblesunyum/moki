@@ -62,9 +62,13 @@ describe('Shell', () => {
       if (override !== undefined) {
         return { title: lens.title, panes: override }
       }
-      if (lens.title === 'Commerce' || lens.title === 'Notifications' || lens.title === 'Feed') {
+      if (lens.title === 'Commerce' || lens.title === 'Notifications') {
         const id = lens.title.toLowerCase()
         return { title: lens.title, panes: [`${id}-list-pane`, `${id}-thread-pane`] as const }
+      }
+      /* Feed is the editorial grid now (mok-d52), not the bundle two-pane. */
+      if (lens.title === 'Feed') {
+        return { title: lens.title, panes: ['feed-lens', 'feed-toolbar'] as const }
       }
       return { title: lens.title, panes: null }
     })
