@@ -12,6 +12,11 @@ dashboard/state.json
 # Codex agents generated from the shared prompts — scripts/harness link regenerates them.
 .codex/agents/
 
+# Local clones of the harness repo (e.g. .harness/) — machine-local
+# reference material, never committed (a committed clone becomes a
+# gitlink git cannot track).
+.harness/
+
 # Beads / Dolt files (added by bd init)
 .dolt/
 *.db
