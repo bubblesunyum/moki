@@ -10,18 +10,30 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
+  /* Containing block for the floating toolbar. The peek backdrop is fixed
+   * to the viewport on its own; `relative` here does not reparent it. */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--moki-space-12);
 }
 
-/* Toolbar: a bare row on the backdrop (Figma 348:4916 has no glass surface —
- * no fill, no edge: the Quiet-fill segment track (variant="track") and the
- * icon buttons float directly over the window gradient, px-6 like the node).
- * The selected tab uses Selection · lit; two-class override so the lit fill
- * beats the segment base (cf .moki-docs-sidebar-pin). */
+/* Toolbar: a bare row floating over the scroll (Figma 348:4916 has no glass
+ * surface — no fill, no edge: the Quiet-fill segment track (variant="track")
+ * and the icon buttons sit directly on the window gradient, px-6 like the
+ * node). The scroll runs the full column and cards slide under it; the
+ * content's padding-top keeps the first card clear at rest. The strip is
+ * chrome, not a window: it eats clicks along its band (a card passing under
+ * it is not clickable while under it), so an accidental click on the empty
+ * middle can never open the card behind it. The selected tab uses
+ * Selection · lit; two-class override so the lit fill beats the segment
+ * base (cf .moki-docs-sidebar-pin). */
 .moki-feed-toolbar {
-  flex: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: var(--moki-space-8);
@@ -42,6 +54,10 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* Cards slide under the floating toolbar, so scroll-into-view (the
+   * MOKI_SCROLL_TO capture knob and any future anchor) must land rows
+   * below the bar, not behind it. */
+  scroll-padding-top: 48px;
 }
 
 .moki-feed-content {
@@ -52,6 +68,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--moki-space-12);
+  /* The toolbar floats over the scroll: 36px bar + the Figma node's 12px
+   * toolbar→content gap. At rest the first section clears the bar; while
+   * scrolling, cards slide under it (the scroll itself is full-bleed). */
+  padding-top: 48px;
   padding-bottom: var(--moki-space-24);
 }
 
@@ -66,14 +86,6 @@
   display: flex;
   justify-content: center;
   padding: var(--moki-space-24) 0;
-}
-
-.moki-feed-banner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--moki-space-8);
-  color: var(--moki-color-faint);
 }
 
 /* Lead: the featured story beside two side cards, centered at 1080 wide. */

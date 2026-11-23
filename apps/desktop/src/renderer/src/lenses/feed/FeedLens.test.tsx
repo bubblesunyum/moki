@@ -209,6 +209,37 @@ describe('FeedLens', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined()
   })
 
+  it('surfaces unreachable accounts as a toolbar status icon, not a grid banner', async () => {
+    mockBridge([thread('t1')], { unreachable: ['work@example.com'] })
+    renderFeed()
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    // The grid carries no banner row; the diagnosis lives on the toolbar.
+    expect(screen.queryByRole('note')).toBeNull()
+    const status = screen.getByRole('button', { name: 'Feed status: 1 unreachable' })
+    expect(status.getAttribute('title')).toContain('work@example.com')
+    expect(status.getAttribute('title')).toContain('Click to retry.')
+
+    // Clicking retries the feed and account queries.
+    const callsBefore = seenLabels.length
+    fireEvent.click(status)
+    await waitFor(() => {
+      expect(seenLabels.length).toBeGreaterThan(callsBefore)
+    })
+  })
+
+  it('marks a pure expired-sign-in status as information, not a retry', async () => {
+    mockBridge([thread('t1')], { authExpired: ['b@example.com'] })
+    renderFeed()
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    const status = screen.getByRole('button', { name: 'Feed status: 1 sign-in expired' })
+    expect(status.getAttribute('title')).toContain('open Psymail')
+    // Retry cannot restore a sign-in: the control reads as inert, like the
+    // search placeholder, instead of promising a click that does nothing.
+    expect(status.getAttribute('aria-disabled')).toBe('true')
+  })
+
   it('filters All/Unread/Saved client-side, Saved matching pinned threads', async () => {
     mockBridge([
       thread('t1', { unread: true }),
@@ -330,6 +361,14 @@ describe('FeedLens', () => {
     expect(feedCss).toMatch(/\.moki-feed-snippet\s*\{[^}]*-webkit-line-clamp:\s*2/)
     const rule = feedCss.match(/\.moki-feed-snippet\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(rule).not.toMatch(/height\s*:/)
+  })
+
+  it('floats the toolbar over a full-height scroll', () => {
+    // The toolbar overlays the scroll as an absolute top strip, so the
+    // scroll runs the whole column and cards slide under the bar; the
+    // content clears the 36px bar at rest through its own padding-top.
+    expect(feedCss).toMatch(/\.moki-feed-toolbar\s*\{[^}]*position:\s*absolute/)
+    expect(feedCss).toMatch(/\.moki-feed-content\s*\{[^}]*padding-top:\s*48px/)
   })
 
   it('fetches extra feed pages on load when the capture knob asks for them', async () => {

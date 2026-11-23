@@ -4,7 +4,6 @@ import {
   Avatar,
   avatarGradient,
   GlassPane,
-  Icon,
   IconButton,
   InfiniteList,
   QuietButton,
@@ -56,6 +55,44 @@ const TAB_OPTIONS: SegmentOption[] = [
   { value: 'unread', label: 'Unread' },
   { value: 'saved', label: 'Saved' }
 ]
+
+/* The toolbar's quiet status word: what is wrong with the feed's sources
+ * and what fixes it. Replaces the old top-of-grid banner, which named the
+ * problem without a fix; the diagnosis now lives in the tooltip. The click
+ * retries only what is retryable — an unreachable account or unavailable
+ * account info. A pure expired-sign-in status is information instead
+ * (retry cannot restore a sign-in; the tooltip sends the user to Psymail).
+ * Null when every source is healthy — the toolbar carries nothing. */
+function statusNote(
+  unreachable: string[],
+  authExpired: string[],
+  accountsError: boolean
+): { label: string; title: string; retryable: boolean } | null {
+  const parts: string[] = []
+  const labelParts: string[] = []
+  if (unreachable.length > 0) {
+    labelParts.push(`${unreachable.length} unreachable`)
+    parts.push(
+      `${unreachable.length} account${unreachable.length === 1 ? '' : 's'} (${unreachable.join(', ')}) unreachable — Moki couldn’t fetch its mail just now, usually a connection problem. Click to retry.`
+    )
+  }
+  if (authExpired.length > 0) {
+    labelParts.push(`${authExpired.length} sign-in${authExpired.length === 1 ? '' : 's'} expired`)
+    parts.push(
+      `${authExpired.length} sign-in${authExpired.length === 1 ? '' : 's'} (${authExpired.join(', ')}) expired — open Psymail and sign in again to restore it.`
+    )
+  }
+  if (accountsError) {
+    labelParts.push('account info unavailable')
+    parts.push('Account info unavailable — Moki couldn’t load it just now. Click to retry.')
+  }
+  if (parts.length === 0) return null
+  return {
+    label: `Feed status: ${labelParts.join(' · ')}`,
+    title: parts.join('\n'),
+    retryable: unreachable.length > 0 || accountsError
+  }
+}
 
 function senderNameOf(thread: ThreadSummary): string {
   return thread.from.name.trim() || thread.from.address
@@ -367,6 +404,8 @@ export function FeedLens(): React.JSX.Element {
     void accountsQuery.refetch()
   }
 
+  const status = statusNote(inbox.unreachable, inbox.authExpired, accountsQuery.isError)
+
   const peekThread =
     peek == null
       ? undefined
@@ -464,57 +503,42 @@ export function FeedLens(): React.JSX.Element {
       </div>
     )
   } else {
-    const bannerParts: string[] = []
-    if (inbox.authExpired.length > 0) {
-      bannerParts.push(`${inbox.authExpired.length} sign-in${inbox.authExpired.length === 1 ? '' : 's'} expired`)
-    }
-    if (inbox.unreachable.length > 0) {
-      bannerParts.push(`${inbox.unreachable.length} unreachable`)
-    }
-    if (accountsQuery.isError) {
-      bannerParts.push('account info unavailable')
-    }
+    /* Sections ride through the primitive as rows, so the sentinel,
+      * loading and error rows keep working — a degenerate empty instance
+      * would void the stable-key and endLabel contracts. Account problems
+      * surface as the toolbar's status icon, never a banner above the grid. */
     body = (
-      <>
-        {bannerParts.length > 0 ? (
-          <div className="moki-feed-banner" role="note">
-            <Icon name="notifications" size={16} />
-            <Text variant="small">{bannerParts.join(' · ')}</Text>
-          </div>
-        ) : null}
-        {/* Sections ride through the primitive as rows, so the sentinel,
-          * loading and error rows keep working — a degenerate empty instance
-          * would void the stable-key and endLabel contracts. */}
-        <InfiniteList
-          items={sections}
-          keyOf={(section, index) => {
-            const first = section.threads[0]
-            return first === undefined
-              ? `empty-${index}`
-              : `${section.kind}-${first.account}/${first.id}-${index}`
-          }}
-          renderItem={(section, index) => <FeedSectionView section={section} index={index} onOpen={open} />}
-          label="More stories"
-          hasMore={hasNextPage}
-          onLoadMore={() => {
-            void fetchNextPage()
-          }}
-          isLoadingMore={isFetchingNextPage}
-          loadMoreError={inbox.isError ? 'Couldn’t load more threads' : null}
-          onRetry={() => {
-            void fetchNextPage()
-          }}
-          className="moki-feed-sections"
-          data-testid="feed-sections"
-        />
-      </>
+      <InfiniteList
+        items={sections}
+        keyOf={(section, index) => {
+          const first = section.threads[0]
+          return first === undefined
+            ? `empty-${index}`
+            : `${section.kind}-${first.account}/${first.id}-${index}`
+        }}
+        renderItem={(section, index) => <FeedSectionView section={section} index={index} onOpen={open} />}
+        label="More stories"
+        hasMore={hasNextPage}
+        onLoadMore={() => {
+          void fetchNextPage()
+        }}
+        isLoadingMore={isFetchingNextPage}
+        loadMoreError={inbox.isError ? 'Couldn’t load more threads' : null}
+        onRetry={() => {
+          void fetchNextPage()
+        }}
+        className="moki-feed-sections"
+        data-testid="feed-sections"
+      />
     )
   }
 
   return (
     <div className="moki-feed-lens" data-testid="feed-lens">
       {/* Figma 348:4916: the toolbar is a bare row on the backdrop — no glass
-        * surface of its own, only the segment track and icon buttons. */}
+        * surface of its own, only the segment track and icon buttons. It
+        * floats over the scroll (position: absolute in the CSS), so the
+        * scroll runs the full column and cards slide under it. */}
       <div className="moki-feed-toolbar" data-testid="feed-toolbar" inert={peek != null}>
         <SegmentGroup
           label="Feed filter"
@@ -524,6 +548,15 @@ export function FeedLens(): React.JSX.Element {
           variant="track"
         />
         <span className="moki-feed-toolbar-spacer" aria-hidden="true" />
+        {status == null ? null : (
+          <IconButton
+            icon="notifications"
+            label={status.label}
+            title={status.title}
+            onClick={status.retryable ? retryAll : undefined}
+            aria-disabled={status.retryable ? undefined : true}
+          />
+        )}
         <IconButton icon="search" label="Search feed" aria-disabled="true" />
         <IconButton icon="sidebar-right" label="Toggle inspector" onClick={toggleInspector} />
       </div>
