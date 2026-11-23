@@ -388,6 +388,185 @@ struct GoogleAccountsTests {
         #expect(saved["heal@example.com"] == "live-refresh")
     }
 
+    @Test func narrowGrantHealsFromFreshPsymailRead() async throws {
+        let (home, scratch) = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let locations = GoogleLocations(homeDirectoryURL: home)
+        // The stored grant mints but carries no Gmail scope (psymail
+        // re-authed after Moki's copy was saved); psymail's current file
+        // holds the scoped grant.
+        try writeTokens(["narrow@example.com": "narrow-refresh"], to: locations.mokiTokensURL)
+        let psymailReader: PsymailFileReader = { _ in
+            jsonData(["narrow@example.com": "scoped-refresh"])
+        }
+
+        StubURLProtocol.setHandler { request in
+            let url = request.url!.absoluteString
+            if url == "https://oauth2.googleapis.com/token" {
+                let body = httpBodyData(of: request).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                if body.contains("refresh_token=narrow-refresh") {
+                    return (
+                        httpResponse(url: request.url!, status: 200),
+                        jsonData([
+                            "access_token": "ya29.narrow", "expires_in": 3600,
+                            "scope": "https://www.googleapis.com/auth/userinfo.profile",
+                        ])
+                    )
+                }
+                return (
+                    httpResponse(url: request.url!, status: 200),
+                    jsonData([
+                        "access_token": "ya29.scoped", "expires_in": 3600,
+                        "scope": "https://www.googleapis.com/auth/gmail.modify "
+                            + "https://www.googleapis.com/auth/userinfo.profile",
+                    ])
+                )
+            }
+            return (httpResponse(url: request.url!, status: 200), Data())
+        }
+        defer { StubURLProtocol.clear() }
+
+        let service = GoogleAccountsService(
+            locations: locations,
+            environment: [
+                "MOKI_GOOGLE_CLIENT_ID": "cid", "MOKI_GOOGLE_CLIENT_SECRET": "s",
+            ],
+            session: makeStubSession(),
+            psymailReader: psymailReader)
+        let token = try await service.accessToken(
+            for: "narrow@example.com", requiring: gmailModifyScope)
+        #expect(token == "ya29.scoped")
+        // The verified scoped replacement overwrote the narrow copy.
+        let saved = try JSONDecoder().decode(
+            [String: String].self, from: Data(contentsOf: locations.mokiTokensURL))
+        #expect(saved["narrow@example.com"] == "scoped-refresh")
+    }
+
+    @Test func narrowGrantWithNothingToHealSurfacesExpired() async throws {
+        let (home, scratch) = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let locations = GoogleLocations(homeDirectoryURL: home)
+        try writeTokens(["narrow@example.com": "narrow-refresh"], to: locations.mokiTokensURL)
+        // psymail holds the same narrow grant: nothing to heal with, so
+        // the caller hears expired (sign in again), never unreachable.
+        let psymailReader: PsymailFileReader = { _ in
+            jsonData(["narrow@example.com": "narrow-refresh"])
+        }
+
+        StubURLProtocol.setHandler { request in
+            if request.url?.absoluteString == "https://oauth2.googleapis.com/token" {
+                return (
+                    httpResponse(url: request.url!, status: 200),
+                    jsonData([
+                        "access_token": "ya29.narrow", "expires_in": 3600,
+                        "scope": "https://www.googleapis.com/auth/userinfo.profile",
+                    ])
+                )
+            }
+            return (httpResponse(url: request.url!, status: 200), Data())
+        }
+        defer { StubURLProtocol.clear() }
+
+        let service = GoogleAccountsService(
+            locations: locations,
+            environment: [
+                "MOKI_GOOGLE_CLIENT_ID": "cid", "MOKI_GOOGLE_CLIENT_SECRET": "s",
+            ],
+            session: makeStubSession(),
+            psymailReader: psymailReader)
+        do {
+            _ = try await service.accessToken(
+                for: "narrow@example.com", requiring: gmailModifyScope)
+            Issue.record("expected auth_expired")
+        } catch let error as AppError {
+            #expect(error.code == "auth_expired")
+        }
+        // The caller without a requirement still mints fine — the grant
+        // serves identity; only mail is out of reach.
+        let token = try await service.accessToken(for: "narrow@example.com")
+        #expect(token == "ya29.narrow")
+        // Nothing was replaced.
+        let saved = try JSONDecoder().decode(
+            [String: String].self, from: Data(contentsOf: locations.mokiTokensURL))
+        #expect(saved == ["narrow@example.com": "narrow-refresh"])
+    }
+
+    @Test func requiredScopeAbsentFromResponseDegradesQuietly() async throws {
+        StubURLProtocol.setHandler { request in
+            (
+                httpResponse(url: request.url!, status: 200),
+                jsonData(["access_token": "ya29.opaque", "expires_in": 3600])
+            )
+        }
+        defer { StubURLProtocol.clear() }
+        let cache = GoogleAccessTokenCache(
+            config: OAuthClientConfig(clientID: "cid", clientSecret: "s"),
+            session: makeStubSession())
+        // No scope echo in the response: only proven narrowness reads as
+        // expired, so this mint serves the requirement.
+        let token = try await cache.accessToken(
+            for: "a@example.com", refreshToken: "rt", requiredScope: gmailModifyScope)
+        #expect(token == "ya29.opaque")
+    }
+
+    @Test func healRetryUnreachableSurfacesUnreachableAndKeepsCache() async throws {
+        let (home, scratch) = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let locations = GoogleLocations(homeDirectoryURL: home)
+        try writeTokens(["narrow@example.com": "narrow-refresh"], to: locations.mokiTokensURL)
+        let psymailReader: PsymailFileReader = { _ in
+            jsonData(["narrow@example.com": "scoped-refresh"])
+        }
+
+        let log = RequestLog()
+        StubURLProtocol.setHandler { request in
+            let url = request.url!.absoluteString
+            guard url == "https://oauth2.googleapis.com/token" else {
+                return (httpResponse(url: request.url!, status: 200), Data())
+            }
+            log.append(request)
+            let body = httpBodyData(of: request).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            if body.contains("refresh_token=narrow-refresh") {
+                return (
+                    httpResponse(url: request.url!, status: 200),
+                    jsonData([
+                        "access_token": "ya29.narrow", "expires_in": 3600,
+                        "scope": "https://www.googleapis.com/auth/userinfo.profile",
+                    ])
+                )
+            }
+            // The heal's retry mint can't reach Google's token endpoint:
+            // the transient truth must beat the original expired verdict,
+            // and the still-working cached entry must survive the evict.
+            return (httpResponse(url: request.url!, status: 503), Data())
+        }
+        defer { StubURLProtocol.clear() }
+
+        let service = GoogleAccountsService(
+            locations: locations,
+            environment: [
+                "MOKI_GOOGLE_CLIENT_ID": "cid", "MOKI_GOOGLE_CLIENT_SECRET": "s",
+            ],
+            session: makeStubSession(),
+            psymailReader: psymailReader)
+        do {
+            _ = try await service.accessToken(
+                for: "narrow@example.com", requiring: gmailModifyScope)
+            Issue.record("expected unreachable")
+        } catch let error as AppError {
+            #expect(error.code == "unreachable")
+        }
+        // Nothing was replaced, and the evicted entry was restored: the
+        // no-requirement caller is served from cache with no new mint.
+        let mintsBefore = log.all.count
+        let token = try await service.accessToken(for: "narrow@example.com")
+        #expect(token == "ya29.narrow")
+        #expect(log.all.count == mintsBefore)
+        let saved = try JSONDecoder().decode(
+            [String: String].self, from: Data(contentsOf: locations.mokiTokensURL))
+        #expect(saved == ["narrow@example.com": "narrow-refresh"])
+    }
+
     @Test func deadEverywhereStaysExpiredAndKeepsMokiToken() async throws {
         let (home, scratch) = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: scratch) }

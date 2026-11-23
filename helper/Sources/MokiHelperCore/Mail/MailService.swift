@@ -19,14 +19,18 @@ public struct MailService: Sendable {
     public init(accounts: GoogleAccountsService, session: URLSession = .shared) {
         self.accounts = accounts
         let service = accounts
+        // Mail callers require the Gmail modify scope: an imported grant can
+        // mint fine yet lack it (a re-auth in psymail happened after Moki's
+        // copy was saved), and every mail call would 403 as "unreachable".
+        // Requiring it at mint time reads as expired and heals from psymail.
         self.gmail = GmailClient(session: session) { address in
-            try await service.accessToken(for: address)
+            try await service.accessToken(for: address, requiring: gmailModifyScope)
         }
         // One shared engine per service: its emitted-thread tracking is
         // per tab, and a fresh engine per listing would re-emit threads
         // across pages.
         self.engine = PsymailMailEngine(token: { address in
-            try await service.accessToken(for: address)
+            try await service.accessToken(for: address, requiring: gmailModifyScope)
         })
     }
 
