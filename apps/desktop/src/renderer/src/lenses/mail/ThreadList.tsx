@@ -103,6 +103,29 @@ export function ThreadList({ query, selection, onSelect, title, showSourceBadge 
   }
 
   if (threads.length === 0 && !query.hasNextPage) {
+    if (unreachable.length > 0 || authExpired.length > 0) {
+      /* Accounts failed but the list is empty: the banner below would never
+       * render, so name the problem here instead of reading "clear". */
+      const parts: string[] = []
+      if (authExpired.length > 0) {
+        parts.push(`${authExpired.length} sign-in${authExpired.length === 1 ? '' : 's'} expired`)
+      }
+      if (unreachable.length > 0) {
+        parts.push(`${unreachable.length} unreachable`)
+      }
+      const text = parts.join(' · ')
+      return (
+        <div className="moki-thread-list">
+          <QuietState
+            icon="mail"
+            text={text}
+            label={text}
+            alert
+            action={<QuietButton onClick={retryAll}>Retry</QuietButton>}
+          />
+        </div>
+      )
+    }
     return (
       <div className="moki-thread-list">
         <QuietState icon="mail" text={emptyText} label={emptyText} />

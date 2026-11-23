@@ -72,7 +72,7 @@ function threadDetail(summary: ThreadSummary): ThreadDetail {
 
 const seenLabels: unknown[] = []
 
-function mockBridge(threads: ThreadSummary[]): void {
+function mockBridge(threads: ThreadSummary[], extra?: Partial<MailListThreadsResult>): void {
   seenLabels.length = 0
   const detailById = new Map(threads.map((t) => [`${t.account}/${t.id}`, threadDetail(t)]))
   Object.defineProperty(window, 'moki', {
@@ -87,7 +87,12 @@ function mockBridge(threads: ThreadSummary[]): void {
         }
         if (method === 'mail.listThreads') {
           seenLabels.push(params?.label)
-          const result: MailListThreadsResult = { threads, unreachable: [], authExpired: [] }
+          const result: MailListThreadsResult = {
+            threads,
+            unreachable: [],
+            authExpired: [],
+            ...extra
+          }
           return Promise.resolve(result)
         }
         if (method === 'mail.getThread') {
@@ -195,6 +200,15 @@ describe('FeedLens', () => {
     renderFeed()
 
     expect(await screen.findByText('(no subject)')).toBeDefined()
+  })
+
+  it('names the problem instead of clear when accounts fail with nothing loaded', async () => {
+    mockBridge([], { unreachable: ['a@example.com'], authExpired: ['b@example.com'] })
+    renderFeed()
+
+    expect(await screen.findByText('1 sign-in expired · 1 unreachable')).toBeDefined()
+    expect(screen.queryByText('Feed is clear')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined()
   })
 
   it('filters All/Unread/Saved client-side, Saved matching pinned threads', async () => {

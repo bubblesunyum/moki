@@ -278,6 +278,35 @@ export function FeedLens(): React.JSX.Element {
         <QuietState icon="globe" text="Loading more stories" label="Loading more stories" />
       </div>
     )
+  } else if (
+    visible.length === 0 &&
+    inbox.threads.length === 0 &&
+    (inbox.unreachable.length > 0 || inbox.authExpired.length > 0)
+  ) {
+    /* Nothing loaded and accounts failed: name the problem instead of
+     * reading "clear" (a filter matching nothing with loaded threads still
+     * falls through to the quiet empty state below). */
+    const parts: string[] = []
+    if (inbox.authExpired.length > 0) {
+      parts.push(
+        `${inbox.authExpired.length} sign-in${inbox.authExpired.length === 1 ? '' : 's'} expired`
+      )
+    }
+    if (inbox.unreachable.length > 0) {
+      parts.push(`${inbox.unreachable.length} unreachable`)
+    }
+    const text = parts.join(' · ')
+    body = (
+      <div className="moki-feed-state">
+        <QuietState
+          icon="globe"
+          text={text}
+          label={text}
+          alert
+          action={<QuietButton onClick={retryAll}>Retry</QuietButton>}
+        />
+      </div>
+    )
   } else if (visible.length === 0) {
     body = (
       <div className="moki-feed-state">

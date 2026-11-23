@@ -241,6 +241,19 @@ describe('ThreadList', () => {
     expect(await screen.findByText('Inbox is clear')).toBeDefined()
   })
 
+  it('names the problem instead of clear when accounts fail with nothing loaded', async () => {
+    mockBridge({
+      accountsResult: accounts('done'),
+      first: page([], { unreachable: ['a@example.com'], authExpired: ['b@example.com'] }),
+      second: page([])
+    })
+    renderHarness()
+
+    expect(await screen.findByText('1 sign-in expired · 1 unreachable')).toBeDefined()
+    expect(screen.queryByText('Inbox is clear')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined()
+  })
+
   it('asks for Psymail sign-in when no accounts exist', async () => {
     mockBridge({
       accountsResult: { accounts: [], psymailImport: 'pending' },
