@@ -99,6 +99,13 @@
   min-width: 0;
 }
 
+/* The Figma side frame is h-full with each card flex-[1_0_0]: the two side
+ * cards split the featured card's height, their covers filling the leftover.
+ * (Trio/duo cards get the same fill from their grid's stretch instead.) */
+.moki-feed-side > .moki-feed-card {
+  flex: 1 1 0;
+}
+
 /* Trio / duo grids share one base; the column count is the modifier, so the
  * 12px rhythm cannot drift between them. The compact strip reuses the trio
  * grid — one visual row per cycle, never a tail of rows. */
@@ -144,9 +151,9 @@
   outline-offset: 2px;
 }
 
-/* One card in four sizes: the base keeps the glass clipping, the modifier
- * picks the padding. Every cover bleeds flush to the card edges (the card's
- * 12px clip rounds the outer corners); only the text insets. */
+/* One card in four sizes: the base keeps the glass clipping; the text block
+ * carries the inset. Every cover bleeds flush to the card edges (the card's
+ * 12px clip rounds the outer corners). */
 .moki-feed-card {
   min-width: 0;
   overflow: hidden;
@@ -163,7 +170,10 @@
 }
 
 /* Side covers bleed flush to the card edges like the featured one: no card
- * padding (Figma frame has none), the text block below insets itself. */
+ * padding (Figma frame has none), the text block below insets itself. The
+ * card stays a flex column on purpose — it stretches the hit inside, which
+ * is what lets the flex-[1_0_0] cover fill equal-height rows (trio/duo
+ * grids, the side stack) instead of hugging its content. */
 .moki-feed-card--side {
   display: flex;
   flex-direction: column;
@@ -247,8 +257,9 @@
   padding: 20px;
 }
 
-/* The side cover fills the card above its title (Figma flex-[1_0_0]) and
- * carries the card radius on all four corners inside the 20px padding. */
+/* The side cover fills the card above its title (Figma flex-[1_0_0]): the
+ * card's clip rounds the outer corners where it bleeds flush, and the inner
+ * corners read rounded against the text below. */
 .moki-feed-cover--side {
   flex: 1 1 0;
   min-height: 160px;
