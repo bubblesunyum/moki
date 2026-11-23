@@ -22,6 +22,9 @@ export default defineConfig({
   },
   renderer: {
     plugins: [react()],
+    // One pinned dev port with a loud conflict: a taken default silently
+    // reorigins the app and orphans the main window's localStorage.
+    server: { port: 5173, strictPort: true },
     build: {
       outDir: 'out/renderer'
     }
