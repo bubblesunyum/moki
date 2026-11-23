@@ -1,0 +1,18 @@
+<!-- Craft standalone logo, geometry unmodified from the source: the four
+  petal quadrants (bottom-left, top-left, top-right, bottom-right).
+  Source: the official Craft brand pack
+  https://www.craft.do/images/craft-logo-pack.zip via https://www.craft.do/brand
+  (SVG/craft_logo_black.svg; (c) Craft Docs, all rights reserved — brand mark
+  used nominatively as a Docs source glyph).
+  The pack ships the logo mono (#030302); the petal colors here are sampled
+  from the pack's own PNG/craft_app_icon.png (pink #ff52ff, blue #007cff,
+  navy #09377b for both bottom petals) and parameterized to
+  var(--moki-doc-craft-*) (values in ui/tokens.css) per the repo's
+  no-raw-hex rule; the renderer inlines this same markup as JSX in
+  lenses/docs/DocMark.tsx. -->
+<svg viewBox="0 0 299 300" xmlns="http://www.w3.org/2000/svg">
+<path d="M137.879 300L137.875 300.001C62.3239 300.001 0.966154 239.232 0.0117188 163.908L2.56478e-10 162.126H137.879V300Z" fill="var(--moki-doc-craft-navy)"/>
+<path d="M137.879 0.000976562L137.875 0C61.729 6.6569e-06 0.000194275 61.729 0 137.875L2.56478e-10 137.878L137.879 137.878L137.879 0.000976562Z" fill="var(--moki-doc-craft-pink)"/>
+<path d="M160.558 137.882L160.561 137.883C236.707 137.882 298.436 76.1537 298.436 0.00758561V0.00563248L160.558 0.00562043L160.558 137.882Z" fill="var(--moki-doc-craft-blue)"/>
+<path d="M160.558 162.124L160.561 162.123C236.112 162.123 297.471 222.891 298.426 298.216L298.436 299.998H160.558V162.124Z" fill="var(--moki-doc-craft-navy)"/>
+</svg>

@@ -102,14 +102,22 @@
   --moki-avatar-16-a: #82ccdd;
   --moki-avatar-16-b: #3c6382;
 
-  /* Docs row source marks (lenses/docs/DocMark). Brand fills live here so
-   * no raw hex leaves tokens.css. */
-  --moki-doc-drive-blue: #4285f4;
+  /* Docs row source marks (lenses/docs/DocMark) — official brand fills
+   * for the vendored ui/brand/ marks, so no raw hex leaves tokens.css:
+   * the 2020 Google Drive palette, Notion's black tile + white face,
+   * Craft's app-icon petals (pink/blue/navy sampled from Craft's own
+   * brand-pack app icon). */
   --moki-doc-drive-green: #00ac47;
+  --moki-doc-drive-green-deep: #00832d;
   --moki-doc-drive-yellow: #ffba00;
-  --moki-doc-notion-tile: #191919;
-  --moki-doc-notion-n: #ffffff;
-  --moki-doc-craft-violet: #6e5bff;
+  --moki-doc-drive-red: #ea4335;
+  --moki-doc-drive-blue: #2684fc;
+  --moki-doc-drive-blue-deep: #0066da;
+  --moki-doc-notion-tile: #000000;
+  --moki-doc-notion-face: #ffffff;
+  --moki-doc-craft-pink: #ff52ff;
+  --moki-doc-craft-blue: #007cff;
+  --moki-doc-craft-navy: #09377b;
 }
 
 /* Window backdrop (brief §1): base gradient + four blurred glows + 12% dim. */
