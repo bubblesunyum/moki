@@ -15,15 +15,17 @@
   gap: var(--moki-space-12);
 }
 
-/* Toolbar: glass bar with a Quiet-fill segment track (variant="track"); the
- * selected tab uses Selection · lit. Two-class override so the lit fill
+/* Toolbar: a bare row on the backdrop (Figma 348:4916 has no glass surface —
+ * no fill, no edge: the Quiet-fill segment track (variant="track") and the
+ * icon buttons float directly over the window gradient, px-6 like the node).
+ * The selected tab uses Selection · lit; two-class override so the lit fill
  * beats the segment base (cf .moki-docs-sidebar-pin). */
 .moki-feed-toolbar {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--moki-space-8);
-  padding: var(--moki-space-2);
+  padding: 0 6px;
 }
 
 .moki-feed-toolbar .moki-segment.selected-lit {
@@ -266,6 +268,18 @@
 .moki-feed-text--side {
   gap: var(--moki-space-8);
   padding: 20px;
+}
+
+/* Figma 348:4955: the description is a plain lens-body paragraph sized to
+ * its own content — the tallest Figma frame is two lines, never a fixed
+ * box. Two is the ceiling: long real snippets clamp there with an
+ * ellipsis, and a one-line snippet keeps its single line with the source
+ * moving up (no reserved second line, no dead gap). */
+.moki-feed-snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 /* The side cover fills the card above its title (Figma flex-[1_0_0]): the

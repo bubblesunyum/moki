@@ -513,7 +513,9 @@ export function FeedLens(): React.JSX.Element {
 
   return (
     <div className="moki-feed-lens" data-testid="feed-lens">
-      <GlassPane className="moki-feed-toolbar" data-testid="feed-toolbar" inert={peek != null}>
+      {/* Figma 348:4916: the toolbar is a bare row on the backdrop — no glass
+        * surface of its own, only the segment track and icon buttons. */}
+      <div className="moki-feed-toolbar" data-testid="feed-toolbar" inert={peek != null}>
         <SegmentGroup
           label="Feed filter"
           value={tab}
@@ -524,7 +526,7 @@ export function FeedLens(): React.JSX.Element {
         <span className="moki-feed-toolbar-spacer" aria-hidden="true" />
         <IconButton icon="search" label="Search feed" aria-disabled="true" />
         <IconButton icon="sidebar-right" label="Toggle inspector" onClick={toggleInspector} />
-      </GlassPane>
+      </div>
       <div className="moki-feed-scroll" data-testid="feed-scroll" inert={peek != null}>
         <div className="moki-feed-content">{body}</div>
       </div>

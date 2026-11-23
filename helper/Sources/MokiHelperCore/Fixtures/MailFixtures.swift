@@ -122,7 +122,7 @@ public enum MailFixtures {
                 id: "f1", account: fixturePersonalAccount,
                 fromName: "Clayton Gibson", fromAddress: "clayton@example.com",
                 subject: "Plant swap this weekend?",
-                snippet: "Still good for Saturday? I'll bring the monstera cuttings…",
+                snippet: "Still good for Saturday? I'll bring the monstera cuttings and extra pots, plus the worm castings I promised, and say the word if you want a couple of spider plant babies too — there's also a rumor that Nadia is bringing her citrus bonsai and a whole tray of heirloom pepper starts, so come early, bring a blanket, and we can claim the shady corner by the community plot like last year…",
                 hoursAgo: 0.4, unread: true, html: claytonHTML,
                 text: "Still good for Saturday? I'll bring the monstera cuttings and extra pots. RSVP: https://example.com/swap"),
             single(

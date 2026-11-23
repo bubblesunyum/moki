@@ -317,6 +317,21 @@ describe('FeedLens', () => {
     expect(feedCss).toMatch(/\.moki-feed-side\s*>\s*\.moki-feed-card\s*\{[^}]*flex:\s*1 1 0/)
   })
 
+  it('clamps the description at two lines without reserving a fixed box', async () => {
+    // Figma 348:4955 sizes the description to its own content; two lines is
+    // the ceiling, not the floor. Static asserts again (jsdom lays nothing
+    // out): the clamp caps long real snippets, and any height/min-height
+    // on the rule would hand a one-line description an empty second line.
+    mockBridge([thread('t1')])
+    renderFeed()
+
+    const snippet = await screen.findByText('Snippet t1')
+    expect(snippet.className).toContain('moki-feed-snippet')
+    expect(feedCss).toMatch(/\.moki-feed-snippet\s*\{[^}]*-webkit-line-clamp:\s*2/)
+    const rule = feedCss.match(/\.moki-feed-snippet\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(rule).not.toMatch(/height\s*:/)
+  })
+
   it('fetches extra feed pages on load when the capture knob asks for them', async () => {
     window.history.replaceState({}, '', '/?mokiFeedPages=2')
     mockPagedBridge([[thread('t1')], [thread('t2')]])
