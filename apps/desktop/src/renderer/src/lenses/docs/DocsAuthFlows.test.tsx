@@ -8,7 +8,6 @@ import { DocsLens } from './DocsLens'
 afterEach(() => {
   cleanup()
   delete (window as unknown as { moki?: unknown }).moki
-  delete (window as unknown as { mokiZenCookies?: unknown }).mokiZenCookies
   window.history.replaceState({}, '', '/')
   vi.useRealTimers()
 })
@@ -36,12 +35,18 @@ function renderLens(): void {
   )
 }
 
-function driveSection(): HTMLElement {
-  return screen.getByTestId('docs-section-drive')
+function driveTab(): HTMLElement {
+  return screen.getByTestId('docs-tab-drive')
 }
 
-function craftSection(): HTMLElement {
-  return screen.getByTestId('docs-section-craft')
+function craftTab(): HTMLElement {
+  return screen.getByTestId('docs-tab-craft')
+}
+
+/* The per-source affordances live on their tab now: hop there before
+ * asserting inside the section. */
+function openTab(label: string): void {
+  fireEvent.click(screen.getByRole('radio', { name: label }))
 }
 
 describe('Docs Google sign-in flow', () => {
@@ -69,16 +74,17 @@ describe('Docs Google sign-in flow', () => {
         return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
       })
       renderLens()
+      openTab('Drive')
       await waitFor(() => {
-        expect(within(driveSection()).getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
+        expect(within(driveTab()).getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
       })
       const before = calls.filter((method) => method === 'docs.listRecents').length
       expect(before).toBeGreaterThan(0)
-      fireEvent.click(within(driveSection()).getByRole('button', { name: 'Sign in with Google' }))
+      fireEvent.click(within(driveTab()).getByRole('button', { name: 'Sign in with Google' }))
       await waitFor(() => {
         expect(screen.getByText('Waiting for browser…')).toBeDefined()
       })
-      expect(within(driveSection()).getByRole('button', { name: 'Cancel' })).toBeDefined()
+      expect(within(driveTab()).getByRole('button', { name: 'Cancel' })).toBeDefined()
       await waitFor(
         () => {
           expect(screen.getByTestId(`docs-row-${DOC_FIXTURES.drive[0].id}`)).toBeDefined()
@@ -106,10 +112,11 @@ describe('Docs Google sign-in flow', () => {
         return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
       })
       renderLens()
+      openTab('Drive')
       await waitFor(() => {
-        expect(within(driveSection()).getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
+        expect(within(driveTab()).getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
       })
-      fireEvent.click(within(driveSection()).getByRole('button', { name: 'Sign in with Google' }))
+      fireEvent.click(within(driveTab()).getByRole('button', { name: 'Sign in with Google' }))
       await waitFor(() => {
         expect(screen.getByText('Waiting for browser…')).toBeDefined()
       })
@@ -119,10 +126,10 @@ describe('Docs Google sign-in flow', () => {
         },
         { timeout: 10_000 }
       )
-      fireEvent.click(within(driveSection()).getByRole('button', { name: 'Cancel' }))
+      fireEvent.click(within(driveTab()).getByRole('button', { name: 'Cancel' }))
       await waitFor(() => {
         expect(
-          within(driveSection()).getByRole('button', { name: 'Sign in with Google' })
+          within(driveTab()).getByRole('button', { name: 'Sign in with Google' })
         ).toBeDefined()
       })
       expect(calls).toContain('google.signInCancel')
@@ -151,10 +158,11 @@ describe('Docs Google sign-in flow', () => {
           <DocsLens />
         </RpcProvider>
       )
+      openTab('Drive')
       await waitFor(() => {
-        expect(within(driveSection()).getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
+        expect(within(driveTab()).getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
       })
-      fireEvent.click(within(driveSection()).getByRole('button', { name: 'Sign in with Google' }))
+      fireEvent.click(within(driveTab()).getByRole('button', { name: 'Sign in with Google' }))
       await waitFor(() => {
         expect(screen.getByText('Waiting for browser…')).toBeDefined()
       })
@@ -184,21 +192,22 @@ describe('Docs Google sign-in flow', () => {
         return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
       })
       renderLens()
+      openTab('Drive')
       await waitFor(() => {
-        expect(within(driveSection()).getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
+        expect(within(driveTab()).getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
       })
-      fireEvent.click(within(driveSection()).getByRole('button', { name: 'Sign in with Google' }))
-      fireEvent.click(within(driveSection()).getByRole('button', { name: 'Sign in with Google' }))
+      fireEvent.click(within(driveTab()).getByRole('button', { name: 'Sign in with Google' }))
+      fireEvent.click(within(driveTab()).getByRole('button', { name: 'Sign in with Google' }))
       // signInStart still pending: the second click must not bind a second flow.
       expect(calls.filter((called) => called === 'google.signInStart')).toHaveLength(1)
       releaseStart()
       await waitFor(() => {
         expect(screen.getByText('Waiting for browser…')).toBeDefined()
       })
-      fireEvent.click(within(driveSection()).getByRole('button', { name: 'Cancel' }))
+      fireEvent.click(within(driveTab()).getByRole('button', { name: 'Cancel' }))
       await waitFor(() => {
         expect(
-          within(driveSection()).getByRole('button', { name: 'Sign in with Google' })
+          within(driveTab()).getByRole('button', { name: 'Sign in with Google' })
         ).toBeDefined()
       })
     },
@@ -218,10 +227,11 @@ describe('Docs Google sign-in flow', () => {
         return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
       })
       renderLens()
+      openTab('Drive')
       await waitFor(() => {
-        expect(within(driveSection()).getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
+        expect(within(driveTab()).getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
       })
-      fireEvent.click(within(driveSection()).getByRole('button', { name: 'Sign in with Google' }))
+      fireEvent.click(within(driveTab()).getByRole('button', { name: 'Sign in with Google' }))
       await waitFor(
         () => {
           expect(screen.getByText('Consent timed out')).toBeDefined()
@@ -229,7 +239,7 @@ describe('Docs Google sign-in flow', () => {
         { timeout: 10_000 }
       )
       // Back at idle with the button available again.
-      expect(within(driveSection()).getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
+      expect(within(driveTab()).getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
     },
     20_000
   )
@@ -280,13 +290,14 @@ describe('Docs Craft Connect form', () => {
   it('signed-out shows the paste form with its one-line note', async () => {
     signedOutCraftBridge()
     renderLens()
+    openTab('Craft')
     await waitFor(() => {
       expect(screen.getByLabelText('Craft needs sign-in')).toBeDefined()
     })
     expect(screen.getByText('Connect Craft to list docs')).toBeDefined()
     // The paste-once form, not an OAuth button and not the preview home.
-    expect(within(craftSection()).getByLabelText('Craft connection URL')).toBeDefined()
-    expect(within(craftSection()).getByRole('button', { name: 'Validate' })).toBeDefined()
+    expect(within(craftTab()).getByLabelText('Craft connection URL')).toBeDefined()
+    expect(within(craftTab()).getByRole('button', { name: 'Validate' })).toBeDefined()
     expect(screen.getByText('Craft → Settings → API → Create connection')).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Sign in with Craft' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Open Craft' })).toBeNull()
@@ -296,18 +307,19 @@ describe('Docs Craft Connect form', () => {
   it('validate shows the space name', async () => {
     const { calls } = signedOutCraftBridge()
     renderLens()
+    openTab('Craft')
     await waitFor(() => {
-      expect(within(craftSection()).getByLabelText('Craft connection URL')).toBeDefined()
+      expect(within(craftTab()).getByLabelText('Craft connection URL')).toBeDefined()
     })
     const secret = 'https://connect.craft.do/v1/SECRET-abc-123'
-    fireEvent.change(within(craftSection()).getByLabelText('Craft connection URL'), {
+    fireEvent.change(within(craftTab()).getByLabelText('Craft connection URL'), {
       target: { value: secret }
     })
-    fireEvent.click(within(craftSection()).getByRole('button', { name: 'Validate' }))
+    fireEvent.click(within(craftTab()).getByRole('button', { name: 'Validate' }))
     await waitFor(() => {
       expect(screen.getByText('Tansy space')).toBeDefined()
     })
-    expect(within(craftSection()).getByRole('button', { name: 'Save' })).toBeDefined()
+    expect(within(craftTab()).getByRole('button', { name: 'Save' })).toBeDefined()
     expect(calls.some((call) => call.method === 'craftConnect.validate')).toBe(true)
     // The credential is never rendered back: the pasted value lives only
     // in the input field itself, not in any text node.
@@ -319,22 +331,23 @@ describe('Docs Craft Connect form', () => {
       onValidate: () => Promise.resolve({ ok: false })
     })
     renderLens()
+    openTab('Craft')
     await waitFor(() => {
-      expect(within(craftSection()).getByLabelText('Craft connection URL')).toBeDefined()
+      expect(within(craftTab()).getByLabelText('Craft connection URL')).toBeDefined()
     })
-    fireEvent.change(within(craftSection()).getByLabelText('Craft connection URL'), {
+    fireEvent.change(within(craftTab()).getByLabelText('Craft connection URL'), {
       target: { value: 'not-a-url' }
     })
-    fireEvent.click(within(craftSection()).getByRole('button', { name: 'Validate' }))
+    fireEvent.click(within(craftTab()).getByRole('button', { name: 'Validate' }))
     await waitFor(() => {
       expect(screen.getByText("Couldn't validate that URL")).toBeDefined()
     })
     // Back at idle: no space name, Validate available again.
     expect(screen.queryByText('Tansy space')).toBeNull()
-    expect(within(craftSection()).getByRole('button', { name: 'Validate' })).toBeDefined()
+    expect(within(craftTab()).getByRole('button', { name: 'Validate' })).toBeDefined()
     // A fresh edit clears the stale error — it must never assert
     // anything about a value that has not been checked.
-    fireEvent.change(within(craftSection()).getByLabelText('Craft connection URL'), {
+    fireEvent.change(within(craftTab()).getByLabelText('Craft connection URL'), {
       target: { value: 'https://connect.craft.do/v1/maybe-good' }
     })
     expect(screen.queryByText("Couldn't validate that URL")).toBeNull()
@@ -363,18 +376,19 @@ describe('Docs Craft Connect form', () => {
       return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
     })
     renderLens()
+    openTab('Craft')
     await waitFor(() => {
-      expect(within(craftSection()).getByLabelText('Craft connection URL')).toBeDefined()
+      expect(within(craftTab()).getByLabelText('Craft connection URL')).toBeDefined()
     })
     const before = calls.filter((call) => call.method === 'docs.listRecents').length
     expect(before).toBeGreaterThan(0)
-    const field = within(craftSection()).getByLabelText('Craft connection URL') as HTMLInputElement
+    const field = within(craftTab()).getByLabelText('Craft connection URL') as HTMLInputElement
     fireEvent.change(field, { target: { value: 'https://connect.craft.do/v1/SECRET-xyz-789' } })
-    fireEvent.click(within(craftSection()).getByRole('button', { name: 'Validate' }))
+    fireEvent.click(within(craftTab()).getByRole('button', { name: 'Validate' }))
     await waitFor(() => {
-      expect(within(craftSection()).getByRole('button', { name: 'Save' })).toBeDefined()
+      expect(within(craftTab()).getByRole('button', { name: 'Save' })).toBeDefined()
     })
-    fireEvent.click(within(craftSection()).getByRole('button', { name: 'Save' }))
+    fireEvent.click(within(craftTab()).getByRole('button', { name: 'Save' }))
     await waitFor(
       () => {
         expect(screen.getByTestId('docs-row-craft-live-0')).toBeDefined()
@@ -402,17 +416,17 @@ describe('Docs Craft Connect form', () => {
       return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
     })
     renderLens()
+    openTab('Craft')
     await waitFor(() => {
-      expect(
-        within(craftSection()).getByRole('button', { name: 'Sign out' })
-      ).toBeDefined()
+      // The sign-out affordance lives in the toolbar on the source's tab.
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeDefined()
     })
-    fireEvent.click(within(craftSection()).getByRole('button', { name: 'Sign out' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     await waitFor(() => {
       expect(screen.getByLabelText('Craft needs sign-in')).toBeDefined()
     })
     // The Connect form is back, not an OAuth control.
-    expect(within(craftSection()).getByLabelText('Craft connection URL')).toBeDefined()
+    expect(within(craftTab()).getByLabelText('Craft connection URL')).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Sign in with Craft' })).toBeNull()
     expect(screen.queryByTestId(`docs-row-${DOC_FIXTURES.craft[0].id}`)).toBeNull()
   })
@@ -438,8 +452,8 @@ describe('Docs Craft Connect form', () => {
     await waitFor(() => {
       expect(screen.getByTestId('docs-row-craft-live-0')).toBeDefined()
     })
-    // Copy honesty: the Craft section never calls its rows recent.
-    expect(craftSection().textContent).not.toMatch(/recent/i)
+    // Copy honesty: the list never calls its rows recent.
+    expect(screen.getByTestId('docs-list-pane').textContent).not.toMatch(/recent/i)
     const before = (screen.getByTestId('docs-preview-frame').getAttribute('src') as string) ?? ''
     expect(before).toBe(DOC_FIXTURES.drive[0].openUrl)
     fireEvent.click(screen.getByTestId('docs-row-craft-live-0'))

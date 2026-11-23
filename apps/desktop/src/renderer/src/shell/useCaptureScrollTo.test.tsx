@@ -28,7 +28,7 @@ describe('useCaptureScrollTo', () => {
   })
 
   it('scrolls a late-arriving test id into view and keeps it pinned', () => {
-    window.history.replaceState({}, '', '/?mokiScrollTo=docs-section-craft')
+    window.history.replaceState({}, '', '/?mokiScrollTo=docs-tab-craft')
     const { rerender } = render(<Harness />)
 
     // Nothing carries the id yet: the interval runs, finds nothing.
@@ -41,14 +41,14 @@ describe('useCaptureScrollTo', () => {
     // re-fires as content above it keeps shifting.
     rerender(
       <Harness>
-        <section data-testid="docs-section-craft" />
+        <section data-testid="docs-tab-craft" />
       </Harness>
     )
     act(() => {
       vi.advanceTimersByTime(400)
     })
     expect(scrollIntoView).toHaveBeenCalledTimes(1)
-    expect(screen.getByTestId('docs-section-craft').scrollIntoView).toBe(scrollIntoView)
+    expect(screen.getByTestId('docs-tab-craft').scrollIntoView).toBe(scrollIntoView)
     expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'start' })
     act(() => {
       vi.advanceTimersByTime(800)

@@ -247,19 +247,21 @@ extension RPCServer {
 /// to now with the same minutes-ago offsets, so recency holds at any
 /// wall-clock time.
 func notionFixtureRecents(now: Date = Date()) -> [NotionRecent] {
-    let seeds: [(id: String, title: String, minutesAgo: Double)] = [
-        ("Tansy-Roadmap-9f2c1a", "Tansy roadmap", 20),
-        ("Weekly-Review-7d4b2e", "Weekly review", 65),
-        ("Meeting-Notes-3a8f1c", "Meeting notes", 130),
-        ("Product-Spec-5e6a9d", "Life OS spec", 200),
-        ("Habit-Tracker-1b3d7f", "Habit tracker", 280),
-        ("Book-Notes-8c2e4a", "Book notes", 360),
-        ("Travel-Plans-6f1a3c", "Travel plans", 470),
-        ("Gift-Ideas-2d9b5e", "Gift ideas", 590),
-        ("Home-Renovation-4a7c1e", "Home renovation", 700),
-        ("Side-Project-9e3f8b", "Side project log", 830),
-        ("Recipes-5b8d2f", "Recipes", 960),
-        ("Journal-7c1e6a", "Journal", 1200),
+    // `icon` mirrors the renderer's DOC_FIXTURES notion rows (emoji page
+    // icons; nil rows render the source mark) — pinned on both sides.
+    let seeds: [(id: String, title: String, minutesAgo: Double, icon: String?)] = [
+        ("Tansy-Roadmap-9f2c1a", "Tansy roadmap", 20, "🗺️"),
+        ("Weekly-Review-7d4b2e", "Weekly review", 65, "✅"),
+        ("Meeting-Notes-3a8f1c", "Meeting notes", 130, nil),
+        ("Product-Spec-5e6a9d", "Life OS spec", 200, "📖"),
+        ("Habit-Tracker-1b3d7f", "Habit tracker", 280, "🌱"),
+        ("Book-Notes-8c2e4a", "Book notes", 360, nil),
+        ("Travel-Plans-6f1a3c", "Travel plans", 470, "✈️"),
+        ("Gift-Ideas-2d9b5e", "Gift ideas", 590, nil),
+        ("Home-Renovation-4a7c1e", "Home renovation", 700, nil),
+        ("Side-Project-9e3f8b", "Side project log", 830, nil),
+        ("Recipes-5b8d2f", "Recipes", 960, nil),
+        ("Journal-7c1e6a", "Journal", 1200, nil),
     ]
     return seeds.map { seed in
         NotionRecent(
@@ -267,6 +269,7 @@ func notionFixtureRecents(now: Date = Date()) -> [NotionRecent] {
             title: seed.title,
             url: "https://www.notion.so/\(seed.id)",
             object: "page",
-            lastEditedTime: iso8601String(now.addingTimeInterval(-seed.minutesAgo * 60)))
+            lastEditedTime: iso8601String(now.addingTimeInterval(-seed.minutesAgo * 60)),
+            icon: seed.icon)
     }
 }

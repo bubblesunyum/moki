@@ -101,6 +101,15 @@
   --moki-avatar-15-b: #c44569;
   --moki-avatar-16-a: #82ccdd;
   --moki-avatar-16-b: #3c6382;
+
+  /* Docs row source marks (lenses/docs/DocMark). Brand fills live here so
+   * no raw hex leaves tokens.css. */
+  --moki-doc-drive-blue: #4285f4;
+  --moki-doc-drive-green: #00ac47;
+  --moki-doc-drive-yellow: #ffba00;
+  --moki-doc-notion-tile: #191919;
+  --moki-doc-notion-n: #ffffff;
+  --moki-doc-craft-violet: #6e5bff;
 }
 
 /* Window backdrop (brief §1): base gradient + four blurred glows + 12% dim. */

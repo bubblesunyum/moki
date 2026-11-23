@@ -128,7 +128,7 @@ func notionDocItem(from recent: NotionRecent) -> DocItem {
     }
     return DocItem(
         id: recent.id, title: recent.title, source: .notion,
-        updatedAt: recent.lastEditedTime, openUrl: openUrl)
+        updatedAt: recent.lastEditedTime, openUrl: openUrl, icon: recent.icon)
 }
 
 // MARK: - RPC handlers

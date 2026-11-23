@@ -8,7 +8,6 @@ import { DocsLens } from './DocsLens'
 afterEach(() => {
   cleanup()
   delete (window as unknown as { moki?: unknown }).moki
-  delete (window as unknown as { mokiZenCookies?: unknown }).mokiZenCookies
   window.history.replaceState({}, '', '/')
   vi.useRealTimers()
 })
@@ -32,8 +31,14 @@ function renderLens(): void {
   )
 }
 
-function notionSection(): HTMLElement {
-  return screen.getByTestId('docs-section-notion')
+function notionTab(): HTMLElement {
+  return screen.getByTestId('docs-tab-notion')
+}
+
+/* The per-source affordances live on their tab now: hop there before
+ * asserting inside the section. */
+function openNotionTab(): void {
+  fireEvent.click(screen.getByRole('radio', { name: 'Notion' }))
 }
 
 describe('Docs Notion sign-in flow', () => {
@@ -61,19 +66,20 @@ describe('Docs Notion sign-in flow', () => {
         return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
       })
       renderLens()
+      openNotionTab()
       await waitFor(() => {
-        expect(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
+        expect(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
       })
       // One quiet line about page selection, no token paste UI.
       expect(screen.queryByLabelText('Notion integration token')).toBeNull()
       expect(screen.queryByRole('button', { name: 'Paste token' })).toBeNull()
       const before = calls.filter((method) => method === 'docs.listRecents').length
       expect(before).toBeGreaterThan(0)
-      fireEvent.click(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' }))
+      fireEvent.click(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' }))
       await waitFor(() => {
         expect(screen.getByText('Waiting for browser…')).toBeDefined()
       })
-      expect(within(notionSection()).getByRole('button', { name: 'Cancel' })).toBeDefined()
+      expect(within(notionTab()).getByRole('button', { name: 'Cancel' })).toBeDefined()
       await waitFor(
         () => {
           expect(screen.getByTestId(`docs-row-${DOC_FIXTURES.notion[0].id}`)).toBeDefined()
@@ -101,10 +107,11 @@ describe('Docs Notion sign-in flow', () => {
         return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
       })
       renderLens()
+      openNotionTab()
       await waitFor(() => {
-        expect(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
+        expect(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
       })
-      fireEvent.click(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' }))
+      fireEvent.click(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' }))
       await waitFor(() => {
         expect(screen.getByText('Waiting for browser…')).toBeDefined()
       })
@@ -114,10 +121,10 @@ describe('Docs Notion sign-in flow', () => {
         },
         { timeout: 10_000 }
       )
-      fireEvent.click(within(notionSection()).getByRole('button', { name: 'Cancel' }))
+      fireEvent.click(within(notionTab()).getByRole('button', { name: 'Cancel' }))
       await waitFor(() => {
         expect(
-          within(notionSection()).getByRole('button', { name: 'Sign in with Notion' })
+          within(notionTab()).getByRole('button', { name: 'Sign in with Notion' })
         ).toBeDefined()
       })
       expect(calls).toContain('notion.signInCancel')
@@ -146,10 +153,11 @@ describe('Docs Notion sign-in flow', () => {
           <DocsLens />
         </RpcProvider>
       )
+      openNotionTab()
       await waitFor(() => {
-        expect(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
+        expect(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
       })
-      fireEvent.click(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' }))
+      fireEvent.click(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' }))
       await waitFor(() => {
         expect(screen.getByText('Waiting for browser…')).toBeDefined()
       })
@@ -179,21 +187,22 @@ describe('Docs Notion sign-in flow', () => {
         return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
       })
       renderLens()
+      openNotionTab()
       await waitFor(() => {
-        expect(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
+        expect(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
       })
-      fireEvent.click(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' }))
-      fireEvent.click(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' }))
+      fireEvent.click(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' }))
+      fireEvent.click(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' }))
       // signInStart still pending: the second click must not bind a second flow.
       expect(calls.filter((called) => called === 'notion.signInStart')).toHaveLength(1)
       releaseStart()
       await waitFor(() => {
         expect(screen.getByText('Waiting for browser…')).toBeDefined()
       })
-      fireEvent.click(within(notionSection()).getByRole('button', { name: 'Cancel' }))
+      fireEvent.click(within(notionTab()).getByRole('button', { name: 'Cancel' }))
       await waitFor(() => {
         expect(
-          within(notionSection()).getByRole('button', { name: 'Sign in with Notion' })
+          within(notionTab()).getByRole('button', { name: 'Sign in with Notion' })
         ).toBeDefined()
       })
     },
@@ -213,10 +222,11 @@ describe('Docs Notion sign-in flow', () => {
         return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
       })
       renderLens()
+      openNotionTab()
       await waitFor(() => {
-        expect(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
+        expect(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
       })
-      fireEvent.click(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' }))
+      fireEvent.click(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' }))
       await waitFor(
         () => {
           expect(screen.getByText('Notion sign-in was declined (access_denied)')).toBeDefined()
@@ -224,7 +234,7 @@ describe('Docs Notion sign-in flow', () => {
         { timeout: 10_000 }
       )
       // Back at idle with the button available again.
-      expect(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
+      expect(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
     },
     20_000
   )
@@ -240,10 +250,11 @@ describe('Docs Notion sign-in flow', () => {
         return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
       })
       renderLens()
+      openNotionTab()
       await waitFor(() => {
-        expect(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
+        expect(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
       })
-      fireEvent.click(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' }))
+      fireEvent.click(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' }))
       await waitFor(
         () => {
           expect(screen.getByText("Couldn't start Notion sign-in")).toBeDefined()
@@ -253,7 +264,7 @@ describe('Docs Notion sign-in flow', () => {
       // Never left idle: no waiting state, no raw helper error, no poll storm.
       expect(screen.queryByText('Waiting for browser…')).toBeNull()
       expect(screen.queryByText('helper exploded')).toBeNull()
-      expect(within(notionSection()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
+      expect(within(notionTab()).getByRole('button', { name: 'Sign in with Notion' })).toBeDefined()
     },
     20_000
   )
@@ -277,14 +288,12 @@ describe('Docs Notion sign-in flow', () => {
       return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
     })
     renderLens()
+    openNotionTab()
     await waitFor(() => {
-      expect(
-        within(screen.getByTestId('docs-section-notion')).getByRole('button', { name: 'Sign out' })
-      ).toBeDefined()
+      // The sign-out affordance lives in the toolbar on the source's tab.
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeDefined()
     })
-    fireEvent.click(
-      within(screen.getByTestId('docs-section-notion')).getByRole('button', { name: 'Sign out' })
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     await waitFor(() => {
       expect(signedOut).toHaveLength(1)
     })
@@ -301,16 +310,37 @@ describe('Docs Notion sign-in flow', () => {
       return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
     })
     renderLens()
+    openNotionTab()
     await waitFor(() => {
-      expect(
-        within(screen.getByTestId('docs-section-notion')).getByRole('button', { name: 'Sign out' })
-      ).toBeDefined()
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeDefined()
     })
-    fireEvent.click(
-      within(screen.getByTestId('docs-section-notion')).getByRole('button', { name: 'Sign out' })
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     await waitFor(() => {
       expect(screen.getByText("Couldn't sign out")).toBeDefined()
     })
+  })
+
+  it("clears one source's failed sign-out when switching to another source's tab", async () => {
+    // The two toolbar sign-outs share one slot: the busy/failed state must
+    // be keyed per source, never bleeding across the tab switch.
+    setBridge((method, params) => {
+      if (method === 'notion.signOut') return Promise.reject(new Error('down'))
+      const source = (params as { source: DocSource }).source
+      return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
+    })
+    renderLens()
+    openNotionTab()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeDefined()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => {
+      expect(screen.getByText("Couldn't sign out")).toBeDefined()
+    })
+    fireEvent.click(screen.getByRole('radio', { name: 'Craft' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeDefined()
+    })
+    expect(screen.queryByText("Couldn't sign out")).toBeNull()
   })
 })

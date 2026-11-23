@@ -32,10 +32,15 @@ public struct DocItem: Codable, Sendable, Equatable {
     /// never reaches the webview guest. Synthesized `deepLink` JSON key
     /// matches `packages/protocol` (`DocItem.deepLink?`).
     public var deepLink: String?
+    /// Optional doc icon (a single emoji) — the Notion page icon when one
+    /// is picked. Absent for image/URL icons and sources without pickable
+    /// icons. Synthesized `icon` JSON key matches `packages/protocol`
+    /// (`DocItem.icon?`).
+    public var icon: String?
 
     public init(
         id: String, title: String, source: DocSource, updatedAt: String, openUrl: String,
-        deepLink: String? = nil
+        deepLink: String? = nil, icon: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -43,6 +48,7 @@ public struct DocItem: Codable, Sendable, Equatable {
         self.updatedAt = updatedAt
         self.openUrl = openUrl
         self.deepLink = deepLink
+        self.icon = icon
     }
 }
 

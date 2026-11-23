@@ -627,6 +627,22 @@ struct DocsRecentsTests {
             "s/home-inventory-e1f2g3": "F2A3B4C5-D6E7-4F8A-9B0C-1D2E3F4A5B6C",
             "s/ideas-inbox-h4i5j6": "3b4c5d6e-7f8a-4b9c-0d1e-2f3a4b5c6d7e",
         ]
+        // Notion emoji page icons mirror the renderer's DOC_FIXTURES
+        // notion rows (nil rows render the source mark).
+        let notionIcons: [String: String?] = [
+            "Tansy-Roadmap-9f2c1a": "🗺️",
+            "Weekly-Review-7d4b2e": "✅",
+            "Meeting-Notes-3a8f1c": nil,
+            "Product-Spec-5e6a9d": "📖",
+            "Habit-Tracker-1b3d7f": "🌱",
+            "Book-Notes-8c2e4a": nil,
+            "Travel-Plans-6f1a3c": "✈️",
+            "Gift-Ideas-2d9b5e": nil,
+            "Home-Renovation-4a7c1e": nil,
+            "Side-Project-9e3f8b": nil,
+            "Recipes-5b8d2f": nil,
+            "Journal-7c1e6a": nil,
+        ]
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withInternetDateTime]
         await NotionFixtureAuthState.shared.reset()
@@ -646,10 +662,14 @@ struct DocsRecentsTests {
                     #expect(
                         item.openUrl == "https://drive.google.com/file/d/\(item.id)/view",
                         "openUrl drift for \(item.id)")
+                    #expect(item.icon == nil, "unexpected icon for \(item.id)")
                 case .notion:
                     #expect(
                         item.openUrl == "https://www.notion.so/\(item.id)",
                         "openUrl drift for \(item.id)")
+                    #expect(
+                        item.icon == notionIcons[item.id] ?? nil,
+                        "icon drift for \(item.id)")
                 case .craft:
                     let editorId = try #require(
                         craftEditorIds[item.id], "missing editor id for \(item.id)")
@@ -661,6 +681,7 @@ struct DocsRecentsTests {
                         item.deepLink
                             == "craftdocs://open?spaceId=fixture-space&documentId=\(editorId)",
                         "deepLink drift for \(item.id)")
+                    #expect(item.icon == nil, "unexpected icon for \(item.id)")
                 }
             }
             // Within the last day, newest first — so ?mokiDoc pins and any
@@ -775,5 +796,12 @@ struct DocsRecentsTests {
                 id: "abc", title: "T", url: nil,
                 object: "database", lastEditedTime: "2026-11-20T10:00:00.000Z"))
         #expect(withoutURL.openUrl == "https://www.notion.so/abc")
+        // The page-icon emoji carries through to the row; no icon stays nil.
+        let withIcon = notionDocItem(
+            from: NotionRecent(
+                id: "abc", title: "T", url: nil,
+                object: "page", lastEditedTime: "2026-11-20T10:00:00.000Z", icon: "🗺️"))
+        #expect(withIcon.icon == "🗺️")
+        #expect(withoutURL.icon == nil)
     }
 }

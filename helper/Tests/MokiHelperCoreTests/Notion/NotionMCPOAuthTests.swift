@@ -834,6 +834,15 @@ struct NotionMCPOAuthTests {
                                             "title": "Roadmap",
                                             "url": "https://www.notion.so/roadmap-1",
                                             "last_edited_time": "2026-11-20T10:00:00.000Z",
+                                            "icon": "🗺️",
+                                        ],
+                                        [
+                                            "id": "page-3", "type": "page",
+                                            "title": "Photo log",
+                                            "url": "https://www.notion.so/photo-3",
+                                            // An image icon is not an emoji: the row
+                                            // falls back to its source mark.
+                                            "icon": "https://example.com/icon.png",
                                         ],
                                         [
                                             "type": "database",
@@ -856,16 +865,20 @@ struct NotionMCPOAuthTests {
             mcpAuth: makeService(store: store, server: StubOAuthLoopback(boundPort: 1)))
         let result = try await service.listRecents()
         #expect(result.status == .ok)
-        #expect(result.items.count == 2)
+        #expect(result.items.count == 3)
         #expect(result.items[0].title == "Roadmap")
         #expect(result.items[0].object == "page")
         #expect(result.items[0].lastEditedTime == "2026-11-20T10:00:00.000Z")
-        #expect(result.items[1].title == "Tasks")
-        #expect(result.items[1].object == "database")
+        // The page-icon emoji carries through; an image URL icon does not.
+        #expect(result.items[0].icon == "🗺️")
+        #expect(result.items[1].title == "Photo log")
+        #expect(result.items[1].icon == nil)
+        #expect(result.items[2].title == "Tasks")
+        #expect(result.items[2].object == "database")
         // Documented Notion rows may omit id; the URL UUID keys the row.
-        #expect(result.items[1].id == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        #expect(result.items[2].id == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
         // The tool returns no timestamps; never invent one.
-        #expect(result.items[1].lastEditedTime.isEmpty)
+        #expect(result.items[2].lastEditedTime.isEmpty)
     }
 
     @Test func mcpAuthFailureReadsAsAuthExpiredEnvelope() async throws {
@@ -911,18 +924,38 @@ struct NotionMCPOAuthTests {
             return (
                 notionMCPHTTPResponse(url: request.url!, status: 200),
                 notionMCPJSON([
-                    "object": "list", "results": [[
-                        "object": "page",
-                        "id": "11111111-1111-4111-8111-111111111111",
-                        "last_edited_time": "2026-11-20T10:00:00.000Z",
-                        "url": "https://www.notion.so/roadmap-111",
-                        "properties": [
-                            "title": [
-                                "id": "title", "type": "title",
-                                "title": [["plain_text": "Roadmap"]],
-                            ]
+                    "object": "list", "results": [
+                        [
+                            "object": "page",
+                            "id": "11111111-1111-4111-8111-111111111111",
+                            "last_edited_time": "2026-11-20T10:00:00.000Z",
+                            "url": "https://www.notion.so/roadmap-111",
+                            "icon": ["type": "emoji", "emoji": "✅"],
+                            "properties": [
+                                "title": [
+                                    "id": "title", "type": "title",
+                                    "title": [["plain_text": "Roadmap"]],
+                                ]
+                            ],
                         ],
-                    ]], "has_more": false,
+                        [
+                            "object": "page",
+                            "id": "22222222-2222-4222-8222-222222222222",
+                            "last_edited_time": "2026-11-20T09:00:00.000Z",
+                            "url": "https://www.notion.so/photo-222",
+                            // An uploaded image icon: not an emoji, no row icon.
+                            "icon": [
+                                "type": "file",
+                                "file": ["url": "https://example.com/icon.png"],
+                            ],
+                            "properties": [
+                                "title": [
+                                    "id": "title", "type": "title",
+                                    "title": [["plain_text": "Photo log"]],
+                                ]
+                            ],
+                        ],
+                    ], "has_more": false,
                 ]))
         }
         let service = NotionService(
@@ -931,8 +964,11 @@ struct NotionMCPOAuthTests {
             mcpAuth: makeService(store: store, server: StubOAuthLoopback(boundPort: 1)))
         let result = try await service.listRecents()
         #expect(result.status == .ok)
-        #expect(result.items.count == 1)
+        #expect(result.items.count == 2)
         #expect(result.items[0].title == "Roadmap")
+        #expect(result.items[0].icon == "✅")
+        #expect(result.items[1].title == "Photo log")
+        #expect(result.items[1].icon == nil)
     }
 
     @Test func tokenNeverAppearsInResult() async throws {

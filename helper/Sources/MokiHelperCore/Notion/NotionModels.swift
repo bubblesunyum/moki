@@ -9,6 +9,9 @@ import Foundation
 
 /// One Notion row for the Docs lens. `object` is `"page"` or `"database"`;
 /// database mapping is out of scope for v1, so both surface as titled rows.
+/// `icon` is the page-icon emoji when the page carries one (image/URL icons
+/// stay nil — the row then shows the source mark). Mirrors
+/// `packages/protocol` (`NotionRecent.icon?`).
 public struct NotionRecent: Codable, Sendable, Equatable {
     public var id: String
     public var title: String
@@ -17,13 +20,18 @@ public struct NotionRecent: Codable, Sendable, Equatable {
     public var object: String
     /// ISO8601 `last_edited_time` straight from the API.
     public var lastEditedTime: String
+    public var icon: String?
 
-    public init(id: String, title: String, url: String?, object: String, lastEditedTime: String) {
+    public init(
+        id: String, title: String, url: String?, object: String, lastEditedTime: String,
+        icon: String? = nil
+    ) {
         self.id = id
         self.title = title
         self.url = url
         self.object = object
         self.lastEditedTime = lastEditedTime
+        self.icon = icon
     }
 }
 
@@ -117,6 +125,7 @@ struct NotionSearchItem: Decodable {
     var url: String?
     var title: [NotionRichText]?
     var properties: [String: NotionTitleProperty]?
+    var icon: NotionSearchIcon?
 
     enum CodingKeys: String, CodingKey {
         case object
@@ -125,7 +134,15 @@ struct NotionSearchItem: Decodable {
         case url
         case title
         case properties
+        case icon
     }
+}
+
+/// Page-icon wire shape: `{"type": "emoji", "emoji": "📄"}` or a
+/// file/external image. Only the emoji carries through to rows — an image
+/// icon stays nil and the row shows its source mark.
+struct NotionSearchIcon: Decodable {
+    var emoji: String?
 }
 
 struct NotionSearchResponse: Decodable {
@@ -166,7 +183,8 @@ func notionRecent(from item: NotionSearchItem) -> NotionRecent? {
         title: notionTitle(for: item),
         url: item.url,
         object: item.object ?? "page",
-        lastEditedTime: lastEditedTime)
+        lastEditedTime: lastEditedTime,
+        icon: item.icon?.emoji)
 }
 
 /// Map a non-200 search status. 401 means the stored token died

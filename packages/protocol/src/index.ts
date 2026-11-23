@@ -117,6 +117,10 @@ export interface DocItem {
    * A row with no openUrl opens in the native app via openExternal and
    * never loads in the webview guest. */
   deepLink?: string
+  /** Optional doc icon (a single emoji) — the Notion page icon when one is
+   * picked. Absent for image/URL icons and sources without pickable icons;
+   * the row then shows its source mark. Presentation only. */
+  icon?: string | null
 }
 
 export interface DocsListRecentsParams {
@@ -142,6 +146,8 @@ export interface NotionRecent {
   object: string
   /** ISO8601 last-edited string. */
   lastEditedTime: string
+  /** Optional page-icon emoji when the page carries one. */
+  icon?: string | null
 }
 
 export type NotionRecentsStatus = 'ok' | 'signed_out' | 'auth_expired'

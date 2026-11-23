@@ -6,6 +6,7 @@ export interface CaptureSelection {
   segment: string | undefined
   lens: string | undefined
   doc: string | undefined
+  tab: string | undefined
   range: string | undefined
   peek: string | undefined
   scrollTo: string | undefined
@@ -22,7 +23,8 @@ function trimToUndefined(value: string | undefined): string | undefined {
  * MOKI_DAY_RANGE=<today|tomorrow|week> opens that Day range;
  * MOKI_DOC=<docs row id> preselects that Docs fixture row once sections
  * arrive, so screenshots pin its preview (unknown ids fall back to the
- * first row, as the lens warns); MOKI_DAY_PEEK=<https url> opens the Web
+ * first row, as the lens warns); MOKI_TAB=<all|notion|craft|drive> opens
+ * that Docs tab; MOKI_DAY_PEEK=<https url> opens the Web
  * tile's Peek on that URL.
  * MOKI_SCROLL_TO=<test id> scrolls that data-testid into view (tall
  * lenses: e.g. the Docs sections below the fold).
@@ -34,6 +36,7 @@ export function captureSelectionFromEnv(env: NodeJS.ProcessEnv = process.env): C
     segment: trimToUndefined(env['MOKI_SEGMENT']),
     lens: trimToUndefined(env['MOKI_LENS']),
     doc: trimToUndefined(env['MOKI_DOC']),
+    tab: trimToUndefined(env['MOKI_TAB']),
     range: trimToUndefined(env['MOKI_DAY_RANGE']),
     peek: trimToUndefined(env['MOKI_DAY_PEEK']),
     scrollTo: trimToUndefined(env['MOKI_SCROLL_TO'])
@@ -49,6 +52,7 @@ export function withCaptureSelection(url: string, selection: CaptureSelection): 
     selection.segment === undefined &&
     selection.lens === undefined &&
     selection.doc === undefined &&
+    selection.tab === undefined &&
     selection.range === undefined &&
     selection.peek === undefined &&
     selection.scrollTo === undefined
@@ -60,6 +64,7 @@ export function withCaptureSelection(url: string, selection: CaptureSelection): 
     if (selection.segment !== undefined) parsed.searchParams.set('mokiSegment', selection.segment)
     if (selection.lens !== undefined) parsed.searchParams.set('mokiLens', selection.lens)
     if (selection.doc !== undefined) parsed.searchParams.set('mokiDoc', selection.doc)
+    if (selection.tab !== undefined) parsed.searchParams.set('mokiTab', selection.tab)
     if (selection.range !== undefined) parsed.searchParams.set('mokiRange', selection.range)
     if (selection.peek !== undefined) parsed.searchParams.set('mokiPeek', selection.peek)
     if (selection.scrollTo !== undefined) parsed.searchParams.set('mokiScrollTo', selection.scrollTo)
@@ -77,6 +82,7 @@ export function captureSelectionQuery(selection: CaptureSelection): Record<strin
   if (selection.segment !== undefined) query['mokiSegment'] = selection.segment
   if (selection.lens !== undefined) query['mokiLens'] = selection.lens
   if (selection.doc !== undefined) query['mokiDoc'] = selection.doc
+  if (selection.tab !== undefined) query['mokiTab'] = selection.tab
   if (selection.range !== undefined) query['mokiRange'] = selection.range
   if (selection.peek !== undefined) query['mokiPeek'] = selection.peek
   if (selection.scrollTo !== undefined) query['mokiScrollTo'] = selection.scrollTo

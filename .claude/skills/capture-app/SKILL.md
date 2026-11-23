@@ -17,8 +17,10 @@ grep capture .tmp/dev.log        # "[capture] wrote …"
 
 Prefix the base command with `MOKI_THREAD=<id>` to open that thread
 instead of the first row (fixture `f3` is the 3-message Priya dinner
-thread), or `MOKI_SEGMENT=<source>` for that Messages segment
-(`Text` shows the Coming soon state). Both compose; unknown values warn
+thread), `MOKI_SEGMENT=<source>` for that Messages segment
+(`Text` shows the Coming soon state), or `MOKI_LENS=docs` plus
+`MOKI_TAB=<all|notion|craft|drive>` for that Docs tab (composes with
+`MOKI_DOC=<row id>` to pin the preview). All compose; unknown values warn
 and keep the defaults.
 
 - `MOKI_FIXTURES=1` — canned mail and accounts, no network, no sign-in, no
@@ -30,6 +32,8 @@ and keep the defaults.
 - `MOKI_SEGMENT=<source>` — open that Messages segment (`Email`, `Text`,
   `Slack`, `Discord`, `All`; case-insensitive). `MOKI_SEGMENT=Text` shows
   the Text "Coming soon" state. Unknown values warn and keep Email.
+- `MOKI_TAB=<all|notion|craft|drive>` — open that Docs tab
+  (`MOKI_LENS=docs`). Unknown values warn and keep All.
 - Unset vars behave exactly as today (first row + Email).
 - The capture is the page only: native traffic lights are not in it.
 - For a review packet, copy the PNG to `/tmp/mok-<name>.png`; the packet's

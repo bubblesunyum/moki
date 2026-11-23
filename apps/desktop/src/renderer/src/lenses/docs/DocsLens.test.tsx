@@ -62,7 +62,8 @@ describe('docs fixtures', () => {
   /* Cross-side contract: the id/title/URL lists below are checked in on
    * both sides (mirror: "fixtureRowsMirrorCanonicalContract" in
    * DocsRecentsTests.swift) — Craft rows carry a docs.craft.do editor URL
-   * plus a craftdocs deepLink, pinned just below. TS and Swift cannot share one fixture file, so
+   * plus a craftdocs deepLink, Notion rows carry their emoji page icons,
+   * pinned just below. TS and Swift cannot share one fixture file, so
    * a fixture change on either side without the other fails here or there.
    * Change rows in fixtures.ts AND the Swift mirrors together. */
   it('mirrors the canonical contract the helper fixtures pin', () => {
@@ -113,6 +114,27 @@ describe('docs fixtures', () => {
     for (const source of ['drive', 'notion', 'craft'] as const) {
       const items = DOC_FIXTURES[source]
       expect(items.map((item) => [item.id, item.title, item.openUrl])).toEqual(canonical[source])
+      // Notion emoji page icons mirror the helper's notionFixtureRecents;
+      // the other sources carry none (their rows render the source mark).
+      const notionIcons: Record<string, string | undefined> = {
+        'Tansy-Roadmap-9f2c1a': '🗺️',
+        'Weekly-Review-7d4b2e': '✅',
+        'Meeting-Notes-3a8f1c': undefined,
+        'Product-Spec-5e6a9d': '📖',
+        'Habit-Tracker-1b3d7f': '🌱',
+        'Book-Notes-8c2e4a': undefined,
+        'Travel-Plans-6f1a3c': '✈️',
+        'Gift-Ideas-2d9b5e': undefined,
+        'Home-Renovation-4a7c1e': undefined,
+        'Side-Project-9e3f8b': undefined,
+        'Recipes-5b8d2f': undefined,
+        'Journal-7c1e6a': undefined
+      }
+      if (source === 'notion') {
+        expect(items.map((item) => item.icon)).toEqual(items.map((item) => notionIcons[item.id]))
+      } else {
+        for (const item of items) expect(item.icon).toBeUndefined()
+      }
       if (source === 'craft') {
         // Craft previews at its web editor built from the clickableLink
         // values (editor ids, not row ids) and keeps a native-app deepLink
@@ -150,13 +172,68 @@ describe('docs fixtures', () => {
 })
 
 describe('DocsLens', () => {
-  it('renders three sections with 12 rows each from fixtures', () => {
+  it('merges every source into one recency-sorted list behind a tab bar', () => {
     renderLens()
-    for (const source of ['drive', 'notion', 'craft']) {
-      expect(screen.getByTestId(`docs-section-${source}`)).toBeDefined()
+    // The tab bar carries All plus one tab per source.
+    for (const label of ['All', 'Notion', 'Craft', 'Drive']) {
+      expect(screen.getByRole('radio', { name: label })).toBeDefined()
     }
     const rows = document.querySelectorAll('[data-testid^="docs-row-"]')
     expect(rows).toHaveLength(36)
+    // Newest first across sources: the merged order is the fixtures'
+    // recency order, interleaved — not three stacked sections.
+    const expected = Object.values(DOC_FIXTURES)
+      .flat()
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+      .map((doc) => `docs-row-${doc.id}`)
+    expect([...rows].map((row) => row.getAttribute('data-testid'))).toEqual(expected)
+  })
+
+  it('the source tabs filter the merged list', () => {
+    renderLens()
+    fireEvent.click(screen.getByRole('radio', { name: 'Notion' }))
+    let rows = document.querySelectorAll('[data-testid^="docs-row-"]')
+    expect(rows).toHaveLength(12)
+    for (const row of rows) {
+      expect(DOC_FIXTURES.notion.some((doc) => `docs-row-${doc.id}` === row.getAttribute('data-testid')))
+        .toBe(true)
+    }
+    fireEvent.click(screen.getByRole('radio', { name: 'Drive' }))
+    rows = document.querySelectorAll('[data-testid^="docs-row-"]')
+    expect(rows).toHaveLength(12)
+    expect([...rows].every((row) => DOC_FIXTURES.drive.some((doc) => `docs-row-${doc.id}` === row.getAttribute('data-testid')))).toBe(true)
+    fireEvent.click(screen.getByRole('radio', { name: 'All' }))
+    expect(document.querySelectorAll('[data-testid^="docs-row-"]')).toHaveLength(36)
+  })
+
+  it('rows carry their doc icon and no timestamp', () => {
+    renderLens()
+    // A Notion row with a page icon renders the emoji.
+    const emojiRow = screen.getByTestId(`docs-row-${DOC_FIXTURES.notion[0].id}`)
+    expect(emojiRow.querySelector('.moki-doc-mark-emoji')?.textContent).toBe('🗺️')
+    expect(emojiRow.textContent).toBe('🗺️Tansy roadmap')
+    // Rows without one render the source mark instead — and every row is
+    // one line: the title alone, never a formatted date.
+    const driveRow = screen.getByTestId(`docs-row-${DOC_FIXTURES.drive[0].id}`)
+    expect(driveRow.querySelector('svg.moki-doc-mark-svg')).not.toBeNull()
+    expect(driveRow.textContent).toBe('Launch plan v3')
+    const craftRow = screen.getByTestId(`docs-row-${DOC_FIXTURES.craft[0].id}`)
+    expect(craftRow.querySelector('svg.moki-doc-mark-svg')).not.toBeNull()
+    expect(craftRow.textContent).toBe('Launch checklist')
+    expect(document.querySelector('.moki-docs-row-meta')).toBeNull()
+  })
+
+  it('never renders the Zen import control, even with the preload surface', () => {
+    ;(window as unknown as { mokiZenCookies?: unknown }).mokiZenCookies = {
+      importCookies: vi.fn().mockResolvedValue({
+        groups: { google: 'ok', notion: 'ok', craft: 'ok' },
+        imported: 1,
+        skipped: 0
+      })
+    }
+    renderLens()
+    expect(screen.queryByRole('button', { name: 'Import from Zen' })).toBeNull()
+    expect(document.querySelector('.moki-docs-zen-status')).toBeNull()
   })
 
   it('clicking a row opens its URL in the right pane', () => {
@@ -241,7 +318,7 @@ describe('DocsLens', () => {
     expect(frame.getAttribute('allowpopups')).toBe('')
   })
 
-  it('shows signed-out sections with their sign-in state', async () => {
+  it('shows signed-out sources as one compact row that hops to their tab', async () => {
     setBridge((_method, params) => {
       const source = (params as { source: DocSource }).source
       return Promise.resolve(
@@ -252,11 +329,17 @@ describe('DocsLens', () => {
     })
     renderLens()
     await waitFor(() => {
-      expect(screen.getByLabelText('Notion needs sign-in')).toBeDefined()
+      expect(screen.getByTestId('docs-source-state-notion')).toBeDefined()
     })
     // Live sources render their rows; the signed-out one shows no rows.
     expect(document.querySelectorAll('[data-testid^="docs-row-"]').length).toBeGreaterThan(0)
     expect(screen.queryByTestId(`docs-row-${DOC_FIXTURES.notion[0].id}`)).toBeNull()
+    // The compact row hops to the Notion tab, which carries the full
+    // sign-in affordance.
+    fireEvent.click(screen.getByTestId('docs-source-state-notion'))
+    await waitFor(() => {
+      expect(screen.getByLabelText('Notion needs sign-in')).toBeDefined()
+    })
   })
 
   it('keeps listed rows up with an unreachable notice', async () => {
@@ -271,6 +354,12 @@ describe('DocsLens', () => {
     })
     renderLens()
     await waitFor(() => {
+      expect(screen.getByTestId('docs-source-state-drive')).toBeDefined()
+    })
+    // Stale rows stay up in the merged list beside the compact notice row.
+    expect(screen.getByTestId(`docs-row-${live[0].id}`)).toBeDefined()
+    fireEvent.click(screen.getByTestId('docs-source-state-drive'))
+    await waitFor(() => {
       expect(screen.getByText('Drive is unreachable')).toBeDefined()
     })
     expect(screen.getByTestId(`docs-row-${live[0].id}`)).toBeDefined()
@@ -280,10 +369,61 @@ describe('DocsLens', () => {
     setBridge(() => Promise.reject(new Error('down')))
     renderLens()
     await waitFor(() => {
-      expect(screen.getAllByText("Couldn't refresh")).toHaveLength(3)
+      expect(screen.getAllByText(/^Couldn't refresh/)).toHaveLength(3)
     })
     // Honesty: no fixture rows posing as the user's docs.
     expect(document.querySelectorAll('[data-testid^="docs-row-"]')).toHaveLength(0)
+  })
+
+  it('preselects ?mokiTab= for captures', () => {
+    window.history.replaceState({}, '', '/?mokiTab=craft')
+    renderLens()
+    expect(screen.getByTestId('docs-tab-craft')).toBeDefined()
+    expect(document.querySelectorAll('[data-testid^="docs-row-"]').length).toBe(12)
+  })
+
+  it('auto-selects the active tab’s own rows, so the list and preview agree', () => {
+    // A source tab previews one of its own rows — never a doc whose row
+    // isn't even visible on the tab.
+    window.history.replaceState({}, '', '/?mokiTab=craft')
+    renderLens()
+    const first = DOC_FIXTURES.craft[0]
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(first.openUrl)
+    expect(screen.getByTestId(`docs-row-${first.id}`).getAttribute('aria-current')).toBe('true')
+  })
+
+  it('switching tabs before any pick re-scopes the auto-selection', () => {
+    renderLens()
+    // All auto-selects the newest row overall.
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(
+      DOC_FIXTURES.drive[0].openUrl
+    )
+    fireEvent.click(screen.getByRole('radio', { name: 'Craft' }))
+    const first = DOC_FIXTURES.craft[0]
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(first.openUrl)
+    expect(screen.getByTestId(`docs-row-${first.id}`).getAttribute('aria-current')).toBe('true')
+  })
+
+  it('a signed-in source with no docs says so on its tab and in All', async () => {
+    setBridge((_method, params) => {
+      const source = (params as { source: DocSource }).source
+      return Promise.resolve(
+        source === 'drive'
+          ? { items: [], unreachable: false, signedOut: false }
+          : { items: DOC_FIXTURES[source], unreachable: false, signedOut: false }
+      )
+    })
+    renderLens()
+    // All: the empty source leaves one muted hop row, not silence.
+    await waitFor(() => {
+      expect(screen.getByTestId('docs-source-state-drive')).toBeDefined()
+    })
+    expect(screen.getByText('No recent Drive docs')).toBeDefined()
+    fireEvent.click(screen.getByRole('radio', { name: 'Drive' }))
+    await waitFor(() => {
+      expect(screen.getByLabelText('No recent Drive docs')).toBeDefined()
+    })
+    expect(screen.getByText('No recent docs')).toBeDefined()
   })
 })
 
@@ -594,7 +734,8 @@ describe('DocPreview', () => {
 /* Signed-out states (mok-8uu.6/12, mok-68k/0xc): every auth state explains
  * itself and offers its real action — Drive and Notion share the
  * browser-approval sign-in control, Craft offers its paste-once Connect
- * form. Empty-unreachable Craft (no credential to fix) keeps Open Craft
+ * form. Each lives on its source's tab; All's compact row hops there.
+ * Empty-unreachable Craft (no credential to fix) keeps Open Craft
  * loading the home page in the preview. */
 describe('Docs signed-out states', () => {
   function signedOutBridge(signedOutSource: DocSource): void {
@@ -608,14 +749,18 @@ describe('Docs signed-out states', () => {
     })
   }
 
+  function openTab(label: string): void {
+    fireEvent.click(screen.getByRole('radio', { name: label }))
+  }
+
   it('drive offers a working Google sign-in', async () => {
     signedOutBridge('drive')
     renderLens()
+    openTab('Drive')
     await waitFor(() => {
       expect(screen.getByLabelText('Drive needs sign-in')).toBeDefined()
     })
     expect(screen.getByText('Connect Drive to list docs')).toBeDefined()
-    expect(screen.getByText('Zen import signs in previews, not the list')).toBeDefined()
     expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeDefined()
     expect(screen.queryByTestId(`docs-row-${DOC_FIXTURES.drive[0].id}`)).toBeNull()
   })
@@ -623,6 +768,7 @@ describe('Docs signed-out states', () => {
   it('craft signed-out shows the paste form, not the preview home', async () => {
     signedOutBridge('craft')
     renderLens()
+    openTab('Craft')
     await waitFor(() => {
       expect(screen.getByLabelText('Craft needs sign-in')).toBeDefined()
     })
@@ -642,6 +788,7 @@ describe('Docs signed-out states', () => {
       return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
     })
     renderLens()
+    openTab('Craft')
     await waitFor(() => {
       expect(screen.getByText('Craft is unreachable')).toBeDefined()
     })
@@ -652,6 +799,7 @@ describe('Docs signed-out states', () => {
   it('notion offers browser approval and page selection', async () => {
     signedOutBridge('notion')
     renderLens()
+    openTab('Notion')
     await waitFor(() => {
       expect(screen.getByLabelText('Notion needs sign-in')).toBeDefined()
     })

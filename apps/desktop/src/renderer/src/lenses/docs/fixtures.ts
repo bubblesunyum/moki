@@ -22,13 +22,17 @@ function drive(id: string, title: string, minutesAgo: number): DocItem {
   return { id, title, source: 'drive', updatedAt: at(minutesAgo), openUrl: `https://drive.google.com/file/d/${id}/view` }
 }
 
-function notion(id: string, title: string, minutesAgo: number): DocItem {
+function notion(id: string, title: string, minutesAgo: number, icon?: string): DocItem {
   return {
     id,
     title,
     source: 'notion',
     updatedAt: at(minutesAgo),
-    openUrl: `https://www.notion.so/${id}`
+    openUrl: `https://www.notion.so/${id}`,
+    /* Emoji page icons mirror the helper's notionFixtureRecents (pinned
+     * by the contract tests on both sides); rows without one render the
+     * source mark. */
+    ...(icon === undefined ? {} : { icon })
   }
 }
 
@@ -78,13 +82,13 @@ export const DOC_FIXTURES: Record<DocSource, DocItem[]> = {
     drive('2l3m4n5o6p7q8r9s0t1u', 'Reading list', 1100)
   ],
   notion: [
-    notion('Tansy-Roadmap-9f2c1a', 'Tansy roadmap', 20),
-    notion('Weekly-Review-7d4b2e', 'Weekly review', 65),
+    notion('Tansy-Roadmap-9f2c1a', 'Tansy roadmap', 20, '🗺️'),
+    notion('Weekly-Review-7d4b2e', 'Weekly review', 65, '✅'),
     notion('Meeting-Notes-3a8f1c', 'Meeting notes', 130),
-    notion('Product-Spec-5e6a9d', 'Life OS spec', 200),
-    notion('Habit-Tracker-1b3d7f', 'Habit tracker', 280),
+    notion('Product-Spec-5e6a9d', 'Life OS spec', 200, '📖'),
+    notion('Habit-Tracker-1b3d7f', 'Habit tracker', 280, '🌱'),
     notion('Book-Notes-8c2e4a', 'Book notes', 360),
-    notion('Travel-Plans-6f1a3c', 'Travel plans', 470),
+    notion('Travel-Plans-6f1a3c', 'Travel plans', 470, '✈️'),
     notion('Gift-Ideas-2d9b5e', 'Gift ideas', 590),
     notion('Home-Renovation-4a7c1e', 'Home renovation', 700),
     notion('Side-Project-9e3f8b', 'Side project log', 830),

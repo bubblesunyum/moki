@@ -809,8 +809,26 @@ func notionMCPRecents(from result: MCPToolResult) -> [NotionRecent] {
             }
             return ""
         }()
+        // Page icon → row emoji. The tool's documented row shape carries
+        // `icon`; it arrives as the REST shape (`{type, emoji}`) or a bare
+        // string. Image icons (URLs, file/external objects) stay nil — the
+        // row then shows its source mark.
+        let icon: String? = {
+            guard case .some(let raw) = dict["icon"] else { return nil }
+            if case .string(let emoji) = raw, !emoji.isEmpty {
+                if emoji.hasPrefix("http://") || emoji.hasPrefix("https://") { return nil }
+                return emoji
+            }
+            if case .object(let fields) = raw,
+                case .string(let emoji) = fields["emoji"], !emoji.isEmpty
+            {
+                return emoji
+            }
+            return nil
+        }()
         return NotionRecent(
-            id: id, title: title, url: url, object: object, lastEditedTime: lastEdited)
+            id: id, title: title, url: url, object: object, lastEditedTime: lastEdited,
+            icon: icon)
     }
 }
 

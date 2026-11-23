@@ -169,12 +169,16 @@ describe('protocol', () => {
       title: 'Launch plan',
       source: 'drive',
       updatedAt: new Date().toISOString(),
-      openUrl: 'https://drive.google.com/file/d/d1/view'
+      openUrl: 'https://drive.google.com/file/d/d1/view',
+      // Optional row icon (a Notion page-icon emoji); sources without
+      // pickable icons omit it.
+      icon: '🗺️'
     }
     const result: DocsListRecentsResult = { items: [item], unreachable: false, signedOut: false }
     expect(params.source).toBe('drive')
     expect(result.items).toHaveLength(1)
     expect(result.items[0].openUrl).toBe('https://drive.google.com/file/d/d1/view')
+    expect(result.items[0].icon).toBe('🗺️')
     // Dates cross as ISO8601 strings, so they must round-trip.
     expect(Number.isNaN(Date.parse(result.items[0].updatedAt))).toBe(false)
     expect(isExternalHttpUrl(result.items[0].openUrl)).toBe(true)
