@@ -54,7 +54,7 @@ describe('Shell', () => {
   const PANES_BY_TITLE: Record<string, readonly string[]> = {
     Messages: ['messages-list-pane', 'messages-thread-pane'],
     Day: ['day-lens'],
-    Docs: ['docs-list-pane', 'docs-preview-pane']
+    Docs: ['docs-preview-pane', 'docs-nav-all']
   }
   it.each(
     LENSES.map((lens) => {

@@ -7,6 +7,9 @@ export interface CaptureSelection {
   lens: string | undefined
   doc: string | undefined
   tab: string | undefined
+  pin: string | undefined
+  sidebar: string | undefined
+  inspector: string | undefined
   range: string | undefined
   peek: string | undefined
   scrollTo: string | undefined
@@ -23,8 +26,15 @@ function trimToUndefined(value: string | undefined): string | undefined {
  * MOKI_DAY_RANGE=<today|tomorrow|week> opens that Day range;
  * MOKI_DOC=<docs row id> preselects that Docs fixture row once sections
  * arrive, so screenshots pin its preview (unknown ids fall back to the
- * first row, as the lens warns); MOKI_TAB=<all|notion|craft|drive> opens
- * that Docs tab; MOKI_DAY_PEEK=<https url> opens the Web
+ * first row, as the lens warns); MOKI_TAB=<all|notion|craft|drive> selects
+ * that Docs list and opens its popover (unknown values warn and fall back
+ * to All, still opened); MOKI_PIN=<row id[,row id…]> pins those Docs rows
+ * to the sidebar and the top grids once sections arrive, so screenshots
+ * show the pin features (unknown ids warn and are skipped);
+ * MOKI_SIDEBAR=<1|0> / MOKI_INSPECTOR=<1|0> force the panel states for
+ * the capture — the stored localStorage flags (which now persist across
+ * runs on the pinned dev origin) must not decide what a screenshot
+ * shows; MOKI_DAY_PEEK=<https url> opens the Web
  * tile's Peek on that URL.
  * MOKI_SCROLL_TO=<test id> scrolls that data-testid into view (tall
  * lenses: e.g. the Docs sections below the fold).
@@ -37,6 +47,9 @@ export function captureSelectionFromEnv(env: NodeJS.ProcessEnv = process.env): C
     lens: trimToUndefined(env['MOKI_LENS']),
     doc: trimToUndefined(env['MOKI_DOC']),
     tab: trimToUndefined(env['MOKI_TAB']),
+    pin: trimToUndefined(env['MOKI_PIN']),
+    sidebar: trimToUndefined(env['MOKI_SIDEBAR']),
+    inspector: trimToUndefined(env['MOKI_INSPECTOR']),
     range: trimToUndefined(env['MOKI_DAY_RANGE']),
     peek: trimToUndefined(env['MOKI_DAY_PEEK']),
     scrollTo: trimToUndefined(env['MOKI_SCROLL_TO'])
@@ -53,6 +66,9 @@ export function withCaptureSelection(url: string, selection: CaptureSelection): 
     selection.lens === undefined &&
     selection.doc === undefined &&
     selection.tab === undefined &&
+    selection.pin === undefined &&
+    selection.sidebar === undefined &&
+    selection.inspector === undefined &&
     selection.range === undefined &&
     selection.peek === undefined &&
     selection.scrollTo === undefined
@@ -65,6 +81,9 @@ export function withCaptureSelection(url: string, selection: CaptureSelection): 
     if (selection.lens !== undefined) parsed.searchParams.set('mokiLens', selection.lens)
     if (selection.doc !== undefined) parsed.searchParams.set('mokiDoc', selection.doc)
     if (selection.tab !== undefined) parsed.searchParams.set('mokiTab', selection.tab)
+    if (selection.pin !== undefined) parsed.searchParams.set('mokiPin', selection.pin)
+    if (selection.sidebar !== undefined) parsed.searchParams.set('mokiSidebar', selection.sidebar)
+    if (selection.inspector !== undefined) parsed.searchParams.set('mokiInspector', selection.inspector)
     if (selection.range !== undefined) parsed.searchParams.set('mokiRange', selection.range)
     if (selection.peek !== undefined) parsed.searchParams.set('mokiPeek', selection.peek)
     if (selection.scrollTo !== undefined) parsed.searchParams.set('mokiScrollTo', selection.scrollTo)
@@ -83,6 +102,9 @@ export function captureSelectionQuery(selection: CaptureSelection): Record<strin
   if (selection.lens !== undefined) query['mokiLens'] = selection.lens
   if (selection.doc !== undefined) query['mokiDoc'] = selection.doc
   if (selection.tab !== undefined) query['mokiTab'] = selection.tab
+  if (selection.pin !== undefined) query['mokiPin'] = selection.pin
+  if (selection.sidebar !== undefined) query['mokiSidebar'] = selection.sidebar
+  if (selection.inspector !== undefined) query['mokiInspector'] = selection.inspector
   if (selection.range !== undefined) query['mokiRange'] = selection.range
   if (selection.peek !== undefined) query['mokiPeek'] = selection.peek
   if (selection.scrollTo !== undefined) query['mokiScrollTo'] = selection.scrollTo

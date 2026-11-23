@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react'
 import type { DocItem, DocSource } from '../../../../../../../packages/protocol/src/index'
 import { RpcProvider } from '../../rpc/provider'
-import { DOC_FIXTURES } from './fixtures'
+import { DOC_FIXTURES, DOC_SOURCES } from './fixtures'
+import { docsCacheKey } from './docsCache'
 import { DocsLens } from './DocsLens'
 import { DocPreview } from './DocPreview'
 import { isWarmHopOrigin } from './warmHop'
@@ -11,6 +12,13 @@ afterEach(() => {
   cleanup()
   delete (window as unknown as { moki?: unknown }).moki
   delete (window as unknown as { mokiZenCookies?: unknown }).mokiZenCookies
+  window.localStorage.removeItem('moki.docs.lastDoc')
+  window.localStorage.removeItem('moki.docs.sidebarPins')
+  window.localStorage.removeItem('moki.docs.topPins')
+  window.localStorage.removeItem('moki.docs.pendingOpen')
+  // The recents seed cache (docsCache) persists across mounts by design —
+  // clear it between tests so no test inherits another test's live rows.
+  for (const source of DOC_SOURCES) window.localStorage.removeItem(docsCacheKey(source))
   window.history.replaceState({}, '', '/')
 })
 
@@ -172,12 +180,15 @@ describe('docs fixtures', () => {
 })
 
 describe('DocsLens', () => {
-  it('merges every source into one recency-sorted list behind a tab bar', () => {
+  it('renders a bottom navbar whose All popover merges every source newest-first', () => {
     renderLens()
-    // The tab bar carries All plus one tab per source.
+    // The navbar carries All plus one button per source.
     for (const label of ['All', 'Notion', 'Craft', 'Drive']) {
-      expect(screen.getByRole('radio', { name: label })).toBeDefined()
+      expect(screen.getByRole('button', { name: label })).toBeDefined()
     }
+    // Closed on load without a capture pin — no rows until opened.
+    expect(document.querySelectorAll('[data-testid^="docs-row-"]')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     const rows = document.querySelectorAll('[data-testid^="docs-row-"]')
     expect(rows).toHaveLength(36)
     // Newest first across sources: the merged order is the fixtures'
@@ -189,25 +200,144 @@ describe('DocsLens', () => {
     expect([...rows].map((row) => row.getAttribute('data-testid'))).toEqual(expected)
   })
 
-  it('the source tabs filter the merged list', () => {
+  it('each navbar button opens its own list, one popover at a time', () => {
     renderLens()
-    fireEvent.click(screen.getByRole('radio', { name: 'Notion' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Notion' }))
+    expect(screen.getByTestId('docs-tab-notion')).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Notion' }).getAttribute('aria-expanded')).toBe('true')
     let rows = document.querySelectorAll('[data-testid^="docs-row-"]')
     expect(rows).toHaveLength(12)
     for (const row of rows) {
       expect(DOC_FIXTURES.notion.some((doc) => `docs-row-${doc.id}` === row.getAttribute('data-testid')))
         .toBe(true)
     }
-    fireEvent.click(screen.getByRole('radio', { name: 'Drive' }))
+    // Switching buttons swaps the popover — never two lists at once.
+    fireEvent.click(screen.getByRole('button', { name: 'Drive' }))
+    expect(screen.queryByTestId('docs-tab-notion')).toBeNull()
+    expect(screen.getByTestId('docs-tab-drive')).toBeDefined()
     rows = document.querySelectorAll('[data-testid^="docs-row-"]')
     expect(rows).toHaveLength(12)
     expect([...rows].every((row) => DOC_FIXTURES.drive.some((doc) => `docs-row-${doc.id}` === row.getAttribute('data-testid')))).toBe(true)
-    fireEvent.click(screen.getByRole('radio', { name: 'All' }))
-    expect(document.querySelectorAll('[data-testid^="docs-row-"]')).toHaveLength(36)
+    // Clicking the open button toggles its popover closed.
+    fireEvent.click(screen.getByRole('button', { name: 'Drive' }))
+    expect(screen.queryByTestId('docs-tab-drive')).toBeNull()
+    expect(document.querySelectorAll('[data-testid^="docs-row-"]')).toHaveLength(0)
+  })
+
+  it('parks the popover under its own button, clamped inside the footer', () => {
+    // jsdom measures nothing: stub the three rects the anchor reads —
+    // footer, opened button, popover — by testid and class.
+    const blank = {
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      toJSON: () => ({})
+    }
+    function rectOf(left: number, width: number): DOMRect {
+      return { ...blank, x: left, left, width, right: left + width } as DOMRect
+    }
+    const spy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element) {
+        const testid = (this as HTMLElement).getAttribute?.('data-testid')
+        if (testid === 'docs-popover') return rectOf(0, 300)
+        if (testid === 'docs-nav-notion') return rectOf(200, 100)
+        if (testid === 'docs-nav-drive') return rectOf(600, 100)
+        if (testid === 'docs-nav-all') return rectOf(0, 100)
+        if ((this as HTMLElement).classList?.contains('moki-docs-footer') === true) {
+          return rectOf(0, 800)
+        }
+        return rectOf(0, 0)
+      })
+    try {
+      renderLens()
+      // The popover's left edge follows the opened button's left edge.
+      fireEvent.click(screen.getByRole('button', { name: 'Notion' }))
+      const popover = screen.getByTestId('docs-popover')
+      expect(popover.hasAttribute('data-align')).toBe(false)
+      expect(popover.style.left).toBe('200px')
+      // A button whose popover would overflow the right edge shifts left,
+      // never past the footer's bounds.
+      fireEvent.click(screen.getByRole('button', { name: 'Drive' }))
+      expect(screen.getByTestId('docs-popover').style.left).toBe('500px')
+      // All naturally lands at the footer's start.
+      fireEvent.click(screen.getByRole('button', { name: 'All' }))
+      expect(screen.getByTestId('docs-popover').style.left).toBe('0px')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('moves focus into the popover on open and back to the button on pick', () => {
+    renderLens()
+    // Drive is the nav's last button: forward Tab from it must reach the
+    // popover's first row, which only works with the popover after the
+    // nav in DOM order.
+    fireEvent.click(screen.getByRole('button', { name: 'Drive' }))
+    const firstDrive = [...DOC_FIXTURES.drive].sort(
+      (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+    )[0]
+    const firstRow = screen.getByTestId(`docs-row-${firstDrive.id}`)
+    // Opening moves focus to the first row.
+    expect(document.activeElement).toBe(firstRow)
+    // Forward Tab from the opened button reaches the first row with no
+    // detours in between.
+    const navButton = screen.getByRole('button', { name: 'Drive' })
+    navButton.focus()
+    const tabbables = [
+      ...document.querySelectorAll(
+        'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      )
+    ] as HTMLElement[]
+    expect(tabbables[tabbables.indexOf(navButton) + 1]).toBe(firstRow)
+    // Picking a row closes the popover and returns focus to its button.
+    fireEvent.click(firstRow)
+    expect(screen.queryByTestId('docs-popover')).toBeNull()
+    expect(document.activeElement).toBe(navButton)
+  })
+
+  it('Escape returns focus to the navbar button that opened the popover', () => {
+    renderLens()
+    const navButton = screen.getByRole('button', { name: 'Notion' })
+    fireEvent.click(navButton)
+    const firstNotion = [...DOC_FIXTURES.notion].sort(
+      (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+    )[0]
+    expect(document.activeElement).toBe(screen.getByTestId(`docs-row-${firstNotion.id}`))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByTestId('docs-popover')).toBeNull()
+    expect(document.activeElement).toBe(navButton)
+  })
+
+  it('clicking outside the footer or Escape closes the popover', () => {
+    renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    expect(screen.getByTestId('docs-tab-all')).toBeDefined()
+    fireEvent.mouseDown(document.body)
+    expect(screen.queryByTestId('docs-tab-all')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    expect(screen.getByTestId('docs-tab-all')).toBeDefined()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByTestId('docs-tab-all')).toBeNull()
+  })
+
+  it('picking a row closes the popover and selects the doc', () => {
+    renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    const target = DOC_FIXTURES.notion[3]
+    fireEvent.click(screen.getByTestId(`docs-row-${target.id}`))
+    expect(screen.queryByTestId('docs-tab-all')).toBeNull()
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(target.openUrl)
   })
 
   it('rows carry their doc icon and no timestamp', () => {
     renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     // A Notion row with a page icon renders the emoji.
     const emojiRow = screen.getByTestId(`docs-row-${DOC_FIXTURES.notion[0].id}`)
     expect(emojiRow.querySelector('.moki-doc-mark-emoji')?.textContent).toBe('🗺️')
@@ -238,6 +368,7 @@ describe('DocsLens', () => {
 
   it('clicking a row opens its URL in the right pane', () => {
     renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     const target = DOC_FIXTURES.notion[3]
     fireEvent.click(screen.getByTestId(`docs-row-${target.id}`))
     const frame = screen.getByTestId('docs-preview-frame')
@@ -246,9 +377,11 @@ describe('DocsLens', () => {
 
   it('clicking a Craft row previews its web editor like a Notion row', () => {
     renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     const target = DOC_FIXTURES.craft[2]
     fireEvent.click(screen.getByTestId(`docs-row-${target.id}`))
     expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(target.openUrl)
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     expect(screen.getByTestId(`docs-row-${target.id}`).getAttribute('aria-current')).toBe('true')
   })
 
@@ -256,6 +389,7 @@ describe('DocsLens', () => {
     // Drive file views never route a synthetic popstate (mok-tlq): a
     // same-section pick must commit src as a real load, not hop in-page.
     renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     const second = DOC_FIXTURES.drive[1]
     // drive[0] is auto-selected.
     const frame = screen.getByTestId('docs-preview-frame')
@@ -271,6 +405,7 @@ describe('DocsLens', () => {
 
   it('craft-to-craft picks keep one warm guest with src frozen', async () => {
     renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     const first = DOC_FIXTURES.craft[0]
     const second = DOC_FIXTURES.craft[1]
     // Drive is auto-selected, so the first craft pick is a cross-app
@@ -281,6 +416,8 @@ describe('DocsLens', () => {
     const run = vi.fn().mockResolvedValue(undefined)
     ;(frame as unknown as Record<string, unknown>).executeJavaScript = run
     fireEvent(frame, new CustomEvent('dom-ready'))
+    // The pick closed the popover — reopen it for the second pick.
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     // The second craft doc arrives inside the same running app: the guest
     // element is reused, the pane never re-loadURLs (src frozen), and the
     // new doc is an in-page hop through the guest's script engine.
@@ -294,11 +431,14 @@ describe('DocsLens', () => {
 
   it('a single selection replaces the pane', () => {
     renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     const first = DOC_FIXTURES.drive[0]
     const other = DOC_FIXTURES.notion[5]
     expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(first.openUrl)
     fireEvent.click(screen.getByTestId(`docs-row-${other.id}`))
     expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(other.openUrl)
+    // The pick closed the popover — reopen it to read the lit row.
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     expect(screen.getByTestId(`docs-row-${other.id}`).getAttribute('aria-current')).toBe('true')
     expect(screen.getByTestId(`docs-row-${first.id}`).getAttribute('aria-current')).toBe('false')
   })
@@ -318,7 +458,7 @@ describe('DocsLens', () => {
     expect(frame.getAttribute('allowpopups')).toBe('')
   })
 
-  it('shows signed-out sources as one compact row that hops to their tab', async () => {
+  it('shows signed-out sources as one compact row that hops to their list', async () => {
     setBridge((_method, params) => {
       const source = (params as { source: DocSource }).source
       return Promise.resolve(
@@ -328,13 +468,14 @@ describe('DocsLens', () => {
       )
     })
     renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     await waitFor(() => {
       expect(screen.getByTestId('docs-source-state-notion')).toBeDefined()
     })
     // Live sources render their rows; the signed-out one shows no rows.
     expect(document.querySelectorAll('[data-testid^="docs-row-"]').length).toBeGreaterThan(0)
     expect(screen.queryByTestId(`docs-row-${DOC_FIXTURES.notion[0].id}`)).toBeNull()
-    // The compact row hops to the Notion tab, which carries the full
+    // The compact row opens the Notion list, which carries the full
     // sign-in affordance.
     fireEvent.click(screen.getByTestId('docs-source-state-notion'))
     await waitFor(() => {
@@ -353,6 +494,7 @@ describe('DocsLens', () => {
       )
     })
     renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     await waitFor(() => {
       expect(screen.getByTestId('docs-source-state-drive')).toBeDefined()
     })
@@ -368,6 +510,7 @@ describe('DocsLens', () => {
   it('a failed listing renders empty rows with a quiet notice', async () => {
     setBridge(() => Promise.reject(new Error('down')))
     renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     await waitFor(() => {
       expect(screen.getAllByText(/^Couldn't refresh/)).toHaveLength(3)
     })
@@ -375,36 +518,75 @@ describe('DocsLens', () => {
     expect(document.querySelectorAll('[data-testid^="docs-row-"]')).toHaveLength(0)
   })
 
-  it('preselects ?mokiTab= for captures', () => {
+  it('preselects ?mokiTab= for captures, opening its list', () => {
     window.history.replaceState({}, '', '/?mokiTab=craft')
     renderLens()
     expect(screen.getByTestId('docs-tab-craft')).toBeDefined()
     expect(document.querySelectorAll('[data-testid^="docs-row-"]').length).toBe(12)
   })
 
-  it('auto-selects the active tab’s own rows, so the list and preview agree', () => {
-    // A source tab previews one of its own rows — never a doc whose row
-    // isn't even visible on the tab.
-    window.history.replaceState({}, '', '/?mokiTab=craft')
-    renderLens()
-    const first = DOC_FIXTURES.craft[0]
-    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(first.openUrl)
-    expect(screen.getByTestId(`docs-row-${first.id}`).getAttribute('aria-current')).toBe('true')
+  it('warns on an unknown ?mokiTab= and falls back to All', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      window.history.replaceState({}, '', '/?mokiTab=bogus')
+      renderLens()
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('MOKI_TAB'))
+      // The fallback still opens: the knob asked to show a list.
+      expect(screen.getByTestId('docs-tab-all')).toBeDefined()
+      expect(document.querySelectorAll('[data-testid^="docs-row-"]')).toHaveLength(36)
+    } finally {
+      warn.mockRestore()
+    }
   })
 
-  it('switching tabs before any pick re-scopes the auto-selection', () => {
+  it('?mokiTab opens its list but never moves selection', () => {
+    // The capture knob only decides which popover is open on mount: the
+    // preview still auto-selects the merged list's first row.
+    window.history.replaceState({}, '', '/?mokiTab=craft')
     renderLens()
-    // All auto-selects the newest row overall.
+    expect(screen.getByTestId('docs-tab-craft')).toBeDefined()
+    expect(document.querySelectorAll('[data-testid^="docs-row-"]').length).toBe(12)
     expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(
       DOC_FIXTURES.drive[0].openUrl
     )
-    fireEvent.click(screen.getByRole('radio', { name: 'Craft' }))
-    const first = DOC_FIXTURES.craft[0]
-    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(first.openUrl)
-    expect(screen.getByTestId(`docs-row-${first.id}`).getAttribute('aria-current')).toBe('true')
+    // No row in the craft list lights: the auto-pick isn't one of them.
+    expect(screen.getByTestId(`docs-row-${DOC_FIXTURES.craft[0].id}`).getAttribute('aria-current')).toBe(
+      'false'
+    )
   })
 
-  it('a signed-in source with no docs says so on its tab and in All', async () => {
+  it('opening and closing popovers leaves the selection and webview untouched', () => {
+    renderLens()
+    const first = DOC_FIXTURES.drive[0].openUrl
+    // All auto-selects the newest row overall.
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(first)
+    fireEvent.click(screen.getByRole('button', { name: 'Craft' }))
+    expect(screen.getByTestId('docs-tab-craft')).toBeDefined()
+    // The preview never moves; the craft rows stay unlit.
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(first)
+    expect(screen.getByTestId(`docs-row-${DOC_FIXTURES.craft[0].id}`).getAttribute('aria-current')).toBe(
+      'false'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Craft' }))
+    expect(screen.queryByTestId('docs-tab-craft')).toBeNull()
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(first)
+  })
+
+  it('a pick survives popover toggles until the next pick', () => {
+    renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    const target = DOC_FIXTURES.notion[3]
+    fireEvent.click(screen.getByTestId(`docs-row-${target.id}`))
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(target.openUrl)
+    // Reopening lists never re-runs auto-select or moves the preview.
+    fireEvent.click(screen.getByRole('button', { name: 'Drive' }))
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(target.openUrl)
+    fireEvent.click(screen.getByRole('button', { name: 'Drive' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Notion' }))
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(target.openUrl)
+  })
+
+  it('a signed-in source with no docs says so on its list and in All', async () => {
     setBridge((_method, params) => {
       const source = (params as { source: DocSource }).source
       return Promise.resolve(
@@ -415,15 +597,112 @@ describe('DocsLens', () => {
     })
     renderLens()
     // All: the empty source leaves one muted hop row, not silence.
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     await waitFor(() => {
       expect(screen.getByTestId('docs-source-state-drive')).toBeDefined()
     })
     expect(screen.getByText('No recent Drive docs')).toBeDefined()
-    fireEvent.click(screen.getByRole('radio', { name: 'Drive' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Drive' }))
     await waitFor(() => {
       expect(screen.getByLabelText('No recent Drive docs')).toBeDefined()
     })
     expect(screen.getByText('No recent docs')).toBeDefined()
+  })
+
+  it('restores the last picked doc over auto-pick', () => {
+    window.localStorage.setItem('moki.docs.lastDoc', DOC_FIXTURES.notion[3].id)
+    renderLens()
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(
+      DOC_FIXTURES.notion[3].openUrl
+    )
+  })
+
+  it('?mokiDoc wins over the stored id', () => {
+    window.localStorage.setItem('moki.docs.lastDoc', DOC_FIXTURES.notion[3].id)
+    const pinned = DOC_FIXTURES.craft[2]
+    window.history.replaceState({}, '', `/?mokiDoc=${pinned.id}`)
+    renderLens()
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(pinned.openUrl)
+  })
+
+  it('a stored id that no longer resolves falls back to auto-select', () => {
+    window.localStorage.setItem('moki.docs.lastDoc', 'vanished-id')
+    renderLens()
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(
+      DOC_FIXTURES.drive[0].openUrl
+    )
+  })
+
+  it('writes every pick to storage for the next mount', () => {
+    renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    fireEvent.click(screen.getByTestId(`docs-row-${DOC_FIXTURES.craft[1].id}`))
+    expect(window.localStorage.getItem('moki.docs.lastDoc')).toBe(DOC_FIXTURES.craft[1].id)
+  })
+
+  it('keeps sign-out busy state on its own source', async () => {
+    // notion.signOut hangs: the attempt stays busy behind the popover.
+    setBridge((method, params) => {
+      if (method === 'notion.signOut' || method === 'craftConnect.signOut') {
+        return new Promise<unknown>(() => {})
+      }
+      const source = (params as { source: DocSource }).source
+      return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
+    })
+    renderLens()
+    fireEvent.click(screen.getByRole('button', { name: 'Notion' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeDefined()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Signing out…' })).toBeDefined()
+    })
+    // The craft list carries its own button — never the notion attempt.
+    fireEvent.click(screen.getByRole('button', { name: 'Craft' }))
+    await waitFor(() => {
+      expect(screen.getByTestId('docs-tab-craft')).toBeDefined()
+    })
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Signing out…' })).toBeNull()
+  })
+
+  it('signing out clears its rows but never moves the preview', async () => {
+    // Live notion rows up front; signing out flips the source to the
+    // signed-out state on refetch, like the real flow.
+    let notionOut = false
+    setBridge((method, params) => {
+      if (method === 'notion.signOut') {
+        notionOut = true
+        return Promise.resolve({ ok: true })
+      }
+      const source = (params as { source: DocSource }).source
+      return Promise.resolve({
+        items: source === 'notion' && notionOut ? [] : DOC_FIXTURES[source],
+        unreachable: false,
+        signedOut: source === 'notion' && notionOut
+      })
+    })
+    renderLens()
+    const target = DOC_FIXTURES.notion[3]
+    fireEvent.click(screen.getByRole('button', { name: 'Notion' }))
+    await waitFor(() => {
+      expect(screen.getByTestId(`docs-row-${target.id}`)).toBeDefined()
+    })
+    fireEvent.click(screen.getByTestId(`docs-row-${target.id}`))
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(target.openUrl)
+    // The pick closed the popover — reopen the notion list and sign out.
+    fireEvent.click(screen.getByRole('button', { name: 'Notion' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeDefined()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => {
+      expect(screen.getByLabelText('Notion needs sign-in')).toBeDefined()
+    })
+    // Rows cleared, sign-in affordance up — and the preview never moved.
+    expect(screen.queryByTestId(`docs-row-${target.id}`)).toBeNull()
+    expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(target.openUrl)
   })
 })
 
@@ -433,14 +712,102 @@ describe('DocPreview', () => {
     expect(screen.getByTestId('docs-preview-empty')).toBeDefined()
   })
 
-  it('opens the shown URL in the browser', () => {
+  it('has no always-visible nav chrome — actions live on the right-click menu', () => {
+    render(<DocPreview doc={DOC_FIXTURES.drive[1]} />)
+    expect(screen.queryByRole('toolbar')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull()
+  })
+
+  it('opens the shown URL in the browser from the right-click menu', () => {
     const openExternal = vi.fn().mockResolvedValue(undefined)
     setBridge(() => Promise.resolve({ items: [], unreachable: false, signedOut: false }), {
       openExternal
     })
     render(<DocPreview doc={DOC_FIXTURES.drive[1]} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }))
+    fireEvent.contextMenu(screen.getByTestId('docs-preview'))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open in browser' }))
     expect(openExternal).toHaveBeenCalledWith(DOC_FIXTURES.drive[1].openUrl)
+    // Picking an action closes the menu.
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('right-click drives back/forward/reload on the guest', () => {
+    render(<DocPreview doc={DOC_FIXTURES.drive[1]} />)
+    const frame = screen.getByTestId('docs-preview-frame') as unknown as Record<string, unknown>
+    const goBack = vi.fn()
+    const goForward = vi.fn()
+    const reload = vi.fn()
+    frame['goBack'] = goBack
+    frame['goForward'] = goForward
+    frame['reload'] = reload
+    fireEvent.contextMenu(screen.getByTestId('docs-preview'))
+    expect(screen.getByRole('menu', { name: 'Preview navigation' })).toBeDefined()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Back' }))
+    expect(goBack).toHaveBeenCalledTimes(1)
+    expect(goForward).not.toHaveBeenCalled()
+    fireEvent.contextMenu(screen.getByTestId('docs-preview'))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Forward' }))
+    expect(goForward).toHaveBeenCalledTimes(1)
+    fireEvent.contextMenu(screen.getByTestId('docs-preview'))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reload' }))
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('the menu shows one short host line for the shown page', () => {
+    render(<DocPreview doc={DOC_FIXTURES.drive[1]} />)
+    fireEvent.contextMenu(screen.getByTestId('docs-preview'))
+    expect(screen.getByRole('menu', { name: 'Preview navigation' }).textContent).toContain(
+      'drive.google.com'
+    )
+  })
+
+  it('opens the menu on its own guest’s context-menu signal only', () => {
+    let contextHandler: ((params: unknown) => void) | null = null
+    ;(window as unknown as { moki: unknown }).moki = {
+      call: () => Promise.resolve({ ok: true }),
+      on: (event: string, cb: (params: unknown) => void) => {
+        if (event === 'web.contextMenu') contextHandler = cb
+        return () => {}
+      },
+      openExternal: vi.fn().mockResolvedValue(undefined)
+    }
+    render(<DocPreview doc={DOC_FIXTURES.drive[1]} />)
+    const frame = screen.getByTestId('docs-preview-frame') as unknown as Record<string, unknown>
+    frame['getWebContentsId'] = () => 42
+    // Another guest's (e.g. a Peek's) signal is ignored.
+    act(() => {
+      contextHandler?.({ guestId: 7 })
+    })
+    expect(screen.queryByRole('menu')).toBeNull()
+    act(() => {
+      contextHandler?.({ guestId: 42 })
+    })
+    expect(screen.getByRole('menu', { name: 'Preview navigation' })).toBeDefined()
+    // Escape dismisses.
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    // So does an outside press.
+    act(() => {
+      contextHandler?.({ guestId: 42 })
+    })
+    fireEvent.mouseDown(document.body)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('moves focus between menu rows with arrow keys', () => {
+    render(<DocPreview doc={DOC_FIXTURES.drive[1]} />)
+    fireEvent.contextMenu(screen.getByTestId('docs-preview'))
+    // The first row takes focus on open.
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Back' }))
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Forward' }))
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Back' }))
+    fireEvent.keyDown(document.activeElement as Element, { key: 'End' })
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Open in browser' }))
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Home' })
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Back' }))
   })
 
   it('shows a quiet loading state until the guest signals ready', () => {
@@ -689,6 +1056,20 @@ describe('DocPreview', () => {
     expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(rotated.openUrl)
   })
 
+  it('a right-click menu does not survive the picked doc vanishing', () => {
+    // The open flag outlived the empty pane: the menu unmounted with it
+    // but reopened unprompted on the next pick.
+    const first = DOC_FIXTURES.drive[1]
+    const second = DOC_FIXTURES.notion[2]
+    const { rerender } = render(<DocPreview doc={first} />)
+    fireEvent.contextMenu(screen.getByTestId('docs-preview'))
+    expect(screen.getByRole('menu', { name: 'Preview navigation' })).toBeDefined()
+    rerender(<DocPreview doc={null} />)
+    expect(screen.getByTestId('docs-preview-empty')).toBeDefined()
+    rerender(<DocPreview doc={second} />)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
   it('an empty-pane interlude never pre-loads the stale doc', () => {
     const first = DOC_FIXTURES.notion[0]
     const second = DOC_FIXTURES.notion[1]
@@ -750,7 +1131,7 @@ describe('Docs signed-out states', () => {
   }
 
   function openTab(label: string): void {
-    fireEvent.click(screen.getByRole('radio', { name: label }))
+    fireEvent.click(screen.getByRole('button', { name: label }))
   }
 
   it('drive offers a working Google sign-in', async () => {

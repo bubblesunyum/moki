@@ -118,6 +118,69 @@
   white-space: nowrap;
 }
 
+/* Sidebar doc pins (mok-29k): pinned docs pop out from underneath the Docs
+ * button while docs is active — one indent step beyond the lens rows' own
+ * inset, one quiet line each. LensList renders this in its expanded branch
+ * only, so the collapsed rail never shows pins. The enter animation is a
+ * quiet fade/slide on the pins block itself — never the drag strip above. */
+.moki-docs-sidebar-pins {
+  display: flex;
+  flex-direction: column;
+  padding-left: var(--moki-space-12);
+  animation: moki-docs-pins-in 160ms ease-out;
+}
+
+@keyframes moki-docs-pins-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moki-docs-sidebar-pins {
+    animation: none;
+  }
+}
+
+.moki-docs-sidebar-pin {
+  height: 32px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--moki-space-8);
+  padding: 0 var(--moki-space-8);
+  border: 1px solid transparent;
+  border-radius: var(--moki-radius-row);
+  background: transparent;
+  color: var(--moki-color-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+/* Two-class override: the shared single-class .selected-lit in tokens.css
+ * loses specificity ties to the pin base above (cf .moki-lens-row). */
+.moki-docs-sidebar-pin.selected-lit {
+  background: var(--moki-selection-fill);
+  border: var(--moki-selection-edge);
+  box-shadow: var(--moki-selection-shadow);
+}
+
+.moki-docs-sidebar-pin:not(.selected-lit):hover {
+  background: var(--moki-quiet-fill);
+}
+
+.moki-docs-sidebar-pin:focus-visible {
+  outline: 1px solid var(--moki-accent-cyan);
+  outline-offset: -1px;
+}
+
 .moki-tabs-placeholder {
   flex: 1;
   min-height: 0;

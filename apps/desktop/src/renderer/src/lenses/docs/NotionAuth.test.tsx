@@ -2,12 +2,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { DocSource } from '../../../../../../../packages/protocol/src/index'
 import { RpcProvider } from '../../rpc/provider'
-import { DOC_FIXTURES } from './fixtures'
+import { DOC_FIXTURES, DOC_SOURCES } from './fixtures'
+import { docsCacheKey } from './docsCache'
 import { DocsLens } from './DocsLens'
 
 afterEach(() => {
   cleanup()
   delete (window as unknown as { moki?: unknown }).moki
+  delete (window as unknown as { mokiZenCookies?: unknown }).mokiZenCookies
+  window.localStorage.removeItem('moki.docs.lastDoc')
+  // The recents seed cache (docsCache) persists across mounts by design —
+  // clear it between tests so no test inherits another test's live rows.
+  for (const source of DOC_SOURCES) window.localStorage.removeItem(docsCacheKey(source))
   window.history.replaceState({}, '', '/')
   vi.useRealTimers()
 })
@@ -35,10 +41,10 @@ function notionTab(): HTMLElement {
   return screen.getByTestId('docs-tab-notion')
 }
 
-/* The per-source affordances live on their tab now: hop there before
- * asserting inside the section. */
+/* The per-source affordances live in their navbar popover now: open the
+ * list before asserting inside it. */
 function openNotionTab(): void {
-  fireEvent.click(screen.getByRole('radio', { name: 'Notion' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Notion' }))
 }
 
 describe('Docs Notion sign-in flow', () => {
@@ -290,7 +296,7 @@ describe('Docs Notion sign-in flow', () => {
     renderLens()
     openNotionTab()
     await waitFor(() => {
-      // The sign-out affordance lives in the toolbar on the source's tab.
+      // The sign-out affordance lives in the source's own popover.
       expect(screen.getByRole('button', { name: 'Sign out' })).toBeDefined()
     })
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
@@ -320,9 +326,9 @@ describe('Docs Notion sign-in flow', () => {
     })
   })
 
-  it("clears one source's failed sign-out when switching to another source's tab", async () => {
-    // The two toolbar sign-outs share one slot: the busy/failed state must
-    // be keyed per source, never bleeding across the tab switch.
+  it("clears one source's failed sign-out when switching to another source's list", async () => {
+    // The two popover sign-outs render one at a time: the busy/failed state
+    // must be keyed per source, never bleeding across the list switch.
     setBridge((method, params) => {
       if (method === 'notion.signOut') return Promise.reject(new Error('down'))
       const source = (params as { source: DocSource }).source
@@ -337,7 +343,7 @@ describe('Docs Notion sign-in flow', () => {
     await waitFor(() => {
       expect(screen.getByText("Couldn't sign out")).toBeDefined()
     })
-    fireEvent.click(screen.getByRole('radio', { name: 'Craft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Craft' }))
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Sign out' })).toBeDefined()
     })

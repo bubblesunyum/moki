@@ -19,9 +19,9 @@ Prefix the base command with `MOKI_THREAD=<id>` to open that thread
 instead of the first row (fixture `f3` is the 3-message Priya dinner
 thread), `MOKI_SEGMENT=<source>` for that Messages segment
 (`Text` shows the Coming soon state), or `MOKI_LENS=docs` plus
-`MOKI_TAB=<all|notion|craft|drive>` for that Docs tab (composes with
-`MOKI_DOC=<row id>` to pin the preview). All compose; unknown values warn
-and keep the defaults.
+`MOKI_TAB=<all|notion|craft|drive>` for that Docs list — its popover
+opens on load (composes with `MOKI_DOC=<row id>` to pin the preview).
+All compose; unknown values warn and keep the defaults.
 
 - `MOKI_FIXTURES=1` — canned mail and accounts, no network, no sign-in, no
   macOS consent prompt. Drop it to see real Gmail.
@@ -32,8 +32,17 @@ and keep the defaults.
 - `MOKI_SEGMENT=<source>` — open that Messages segment (`Email`, `Text`,
   `Slack`, `Discord`, `All`; case-insensitive). `MOKI_SEGMENT=Text` shows
   the Text "Coming soon" state. Unknown values warn and keep Email.
-- `MOKI_TAB=<all|notion|craft|drive>` — open that Docs tab
-  (`MOKI_LENS=docs`). Unknown values warn and keep All.
+- `MOKI_TAB=<all|notion|craft|drive>` — select that Docs list and open
+  its popover (`MOKI_LENS=docs`). Unknown values warn and keep All
+  (still opened).
+- `MOKI_PIN=<row id[,row id…]>` — pin those Docs rows (to the sidebar
+  pop-out and the top grids) once sections arrive, so captures show the
+  pin features. Unknown ids warn and are skipped. Composes with
+  `MOKI_LENS=docs` and `MOKI_TAB`.
+- `MOKI_SIDEBAR=<1|0>` / `MOKI_INSPECTOR=<1|0>` — force the panel state
+  for the capture. The stored panel flags persist across runs on the
+  pinned dev origin; use these so residue never decides what a screenshot
+  shows (junk values warn and the stored flag stands).
 - Unset vars behave exactly as today (first row + Email).
 - The capture is the page only: native traffic lights are not in it.
 - For a review packet, copy the PNG to `/tmp/mok-<name>.png`; the packet's

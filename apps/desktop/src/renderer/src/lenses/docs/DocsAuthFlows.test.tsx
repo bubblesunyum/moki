@@ -2,12 +2,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { DocItem, DocSource } from '../../../../../../../packages/protocol/src/index'
 import { RpcProvider } from '../../rpc/provider'
-import { DOC_FIXTURES } from './fixtures'
+import { DOC_FIXTURES, DOC_SOURCES } from './fixtures'
+import { docsCacheKey } from './docsCache'
 import { DocsLens } from './DocsLens'
 
 afterEach(() => {
   cleanup()
   delete (window as unknown as { moki?: unknown }).moki
+  delete (window as unknown as { mokiZenCookies?: unknown }).mokiZenCookies
+  window.localStorage.removeItem('moki.docs.lastDoc')
+  // The recents seed cache (docsCache) persists across mounts by design —
+  // clear it between tests so no test inherits another test's live rows.
+  for (const source of DOC_SOURCES) window.localStorage.removeItem(docsCacheKey(source))
   window.history.replaceState({}, '', '/')
   vi.useRealTimers()
 })
@@ -43,10 +49,10 @@ function craftTab(): HTMLElement {
   return screen.getByTestId('docs-tab-craft')
 }
 
-/* The per-source affordances live on their tab now: hop there before
- * asserting inside the section. */
+/* The per-source affordances live in their navbar popover now: open the
+ * list before asserting inside it. */
 function openTab(label: string): void {
-  fireEvent.click(screen.getByRole('radio', { name: label }))
+  fireEvent.click(screen.getByRole('button', { name: label }))
 }
 
 describe('Docs Google sign-in flow', () => {
@@ -418,7 +424,7 @@ describe('Docs Craft Connect form', () => {
     renderLens()
     openTab('Craft')
     await waitFor(() => {
-      // The sign-out affordance lives in the toolbar on the source's tab.
+      // The sign-out affordance lives in the source's own popover.
       expect(screen.getByRole('button', { name: 'Sign out' })).toBeDefined()
     })
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
@@ -449,17 +455,22 @@ describe('Docs Craft Connect form', () => {
       return Promise.resolve({ items: DOC_FIXTURES[source], unreachable: false, signedOut: false })
     })
     renderLens()
+    // The native rows live in the All list: open it first (the lens opens
+    // on the bare preview now).
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     await waitFor(() => {
       expect(screen.getByTestId('docs-row-craft-live-0')).toBeDefined()
     })
     // Copy honesty: the list never calls its rows recent.
-    expect(screen.getByTestId('docs-list-pane').textContent).not.toMatch(/recent/i)
+    expect(screen.getByTestId('docs-popover').textContent).not.toMatch(/recent/i)
     const before = (screen.getByTestId('docs-preview-frame').getAttribute('src') as string) ?? ''
     expect(before).toBe(DOC_FIXTURES.drive[0].openUrl)
     fireEvent.click(screen.getByTestId('docs-row-craft-live-0'))
     expect(openExternal).toHaveBeenCalledWith('craftdocs://open?blockId=live-0')
     // Selection untouched: the preview stays and no row lights up.
     expect(screen.getByTestId('docs-preview-frame').getAttribute('src')).toBe(before)
+    // The pick closed the popover — reopen it to read the lit state.
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     expect(screen.getByTestId('docs-row-craft-live-0').getAttribute('aria-current')).toBe('false')
     expect(document.body.textContent).not.toContain('craftdocs://open?blockId=live-0')
   })
