@@ -67,6 +67,15 @@ interface GuestHandle {
   isOwnGuest(id: unknown): boolean
 }
 
+/* DOM-stable render order for the guest stack: the pool STATE stays LRU
+ * (eviction reads it), but what React renders must never reorder — array
+ * order is reconciliation order, and moving a live webview node churns
+ * the guest's compositing (the pane-switch flicker, mok-gzm). One shared
+ * comparator so any second sorted render of the pool cannot drift from
+ * this one. */
+const byOrigin = (a: PooledGuestEntry, b: PooledGuestEntry): number =>
+  a.origin < b.origin ? -1 : a.origin > b.origin ? 1 : 0
+
 /* One pooled guest: its own sandboxed hook bound to its own element, so
  * navigations, readiness and in-page events report per origin. The pane
  * owns the entry state; this child only wires the element and registers
@@ -373,15 +382,22 @@ export function DocPreview({ doc }: { doc: DocItem | null }): React.JSX.Element 
       }}
     >
       <div className="moki-docs-preview-frame-wrap">
-        {pool.map((entry) => (
-          <PooledGuest
-            key={entry.origin}
-            entry={entry}
-            visible={entry.origin === nextOrigin}
-            onEvent={onGuestEvent}
-            register={registerGuest}
-          />
-        ))}
+        {/* Rendered byOrigin, NOT in the pool's LRU order: array order is
+         * reconciliation order, and reordering keyed children physically
+         * MOVES the live webview nodes — Electron guests churn their
+         * compositing on a DOM move, which reads as the pane flickering on
+         * every switch (mok-gzm). Stacking is owned by visibility alone, so
+         * DOM order carries no paint meaning; the LRU order stays in state
+         * where only eviction reads it. */}
+        {[...pool].sort(byOrigin).map((entry) => (
+            <PooledGuest
+              key={entry.origin}
+              entry={entry}
+              visible={entry.origin === nextOrigin}
+              onEvent={onGuestEvent}
+              register={registerGuest}
+            />
+          ))}
         {(active?.ready ?? false) === false && (
           <div
             className="moki-docs-preview-loading"

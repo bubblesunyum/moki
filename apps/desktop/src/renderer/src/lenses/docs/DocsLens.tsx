@@ -814,6 +814,7 @@ export function DocsLens(): React.JSX.Element {
         <nav className="moki-docs-navbar" aria-label="Doc source">
           {NAV_ORDER.map((value) => (
             <button
+              key={value}
               type="button"
               data-testid={`docs-nav-${value}`}
               aria-expanded={open === value}

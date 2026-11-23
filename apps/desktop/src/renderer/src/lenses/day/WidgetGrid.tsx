@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react'
 import { GlassPane, Icon, Text } from '../../ui'
-import type { DayEvent } from './dayEvents'
 import { DAY_GRID_COLUMNS, clampSpan, dropAfter } from './layout'
 import { useDayLayout } from './hooks/useDayLayout'
 import { DAY_WIDGETS, dayWidgetById, type DayWidgetDef } from './widgets'
@@ -16,8 +15,10 @@ interface DropPreview {
  * visual order, so neighbours displace iOS-style); the corner handle scrubs
  * the column span and the grid reflows around it. Order + spans persist via
  * useDayLayout. Follows gooey pin-bar's HTML5 DnD shape (draggable +
- * setData/effectAllowed, dragover dropEffect, drop by pointer half). */
-export function WidgetGrid({ events, now }: { events: DayEvent[]; now: number }): React.JSX.Element {
+ * setData/effectAllowed, dragover dropEffect, drop by pointer half).
+ * Widgets own their liveness — the grid hands them no props, so a lens
+ * clock tick never repaints the board (mok-gzm). */
+export function WidgetGrid(): React.JSX.Element {
   const gridRef = useRef<HTMLDivElement>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [preview, setPreview] = useState<DropPreview | null>(null)
@@ -119,7 +120,7 @@ export function WidgetGrid({ events, now }: { events: DayEvent[]; now: number })
               <Icon name={widget.icon} size={16} />
               <Text variant="control">{widget.title}</Text>
             </div>
-            <Widget events={events} now={now} />
+            <Widget />
             <ResizeHandle
               label={`Resize ${widget.title}`}
               span={span}

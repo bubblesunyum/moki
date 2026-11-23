@@ -322,6 +322,11 @@
   padding: 24px;
   box-sizing: border-box;
   background: rgba(0, 0, 0, 0.45);
+  /* Pinned to its own compositing layer: a translucent fixed overlay over
+   * scrolling content is the one combination Chromium will occasionally
+   * drop for a frame — the dim "flickering in and out" while the peek
+   * scrolls (mok-gzm). translateZ(0) keeps the layer resident. */
+  transform: translateZ(0);
 }
 
 .moki-feed-peek {
@@ -330,6 +335,11 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* Layer-pinned like the backdrop: a near-full-bleed blur whose backdrop
+   * keeps repainting (grid images decoding, sections mounting) can drop
+   * its filter for a frame in Electron — pinning keeps the blur resident
+   * (mok-gzm). */
+  transform: translateZ(0);
 }
 
 .moki-feed-peek-bar {

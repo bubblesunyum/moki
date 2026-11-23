@@ -517,6 +517,12 @@
   backdrop-filter: blur(var(--moki-popover-blur));
   outline: none;
   animation: moki-peek-in 160ms ease-out;
+  /* Resting-state layer pin: the entrance animation overrides transform
+   * while it plays, then lands here — a blur card over a live board (the
+   * Web tile's webview, per-second widget repaints) can drop its filter
+   * for a frame in Electron, which reads as the glass flickering; a
+   * resident layer keeps it stable (mok-gzm). */
+  transform: translateZ(0);
 }
 
 @keyframes moki-peek-fade {

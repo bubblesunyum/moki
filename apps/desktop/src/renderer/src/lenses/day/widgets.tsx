@@ -1,6 +1,5 @@
 import type { ComponentType } from 'react'
 import type { FigmaIconName } from '../../ui'
-import type { DayEvent } from './dayEvents'
 import { ClipboardWidget } from './widgets/ClipboardWidget'
 import { FilesWidget } from './widgets/FilesWidget'
 import { FocusWidget } from './widgets/FocusWidget'
@@ -9,19 +8,16 @@ import { UsageWidget } from './widgets/UsageWidget'
 import { WebViewWidget } from './widgets/WebViewWidget'
 
 /* Widget registry: every board tile is an entry here with a default span
- * (12-column grid). Widgets receive the day's events + now so they can stay
- * live without their own bridge calls. */
-export interface DayWidgetProps {
-  events: DayEvent[]
-  now: number
-}
-
+ * (12-column grid). Widgets are self-sufficient — they own their own bridge
+ * calls and liveness — so the grid passes them nothing: a prop nobody reads
+ * would still re-render every tile on every tick of whatever feeds it
+ * (the per-second `now` churn was mok-gzm). */
 export interface DayWidgetDef {
   id: string
   title: string
   icon: FigmaIconName
   defaultSpan: number
-  Component: ComponentType<DayWidgetProps>
+  Component: ComponentType
 }
 
 export const DAY_WIDGETS: DayWidgetDef[] = [

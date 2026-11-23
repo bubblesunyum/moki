@@ -37,17 +37,27 @@ function formatDay(date: Date): string {
   return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
 }
 
+/* Truncate a clock to the minute: everything below the header (timeline,
+ * viewStart, its label memos) is minute-fine, so the lens's per-second
+ * re-render for the header clock must not ride through this value
+ * (mok-gzm). One name, two call sites, so a granularity change can't
+ * diverge between them. */
+function truncateToMinute(ms: number): number {
+  return Math.floor(ms / 60_000) * 60_000
+}
+
 /* Day lens: range control, hero, Path timeline, widget board.
  * Calendar data goes through useCalendarEvents, which falls back to fixture
  * events when the helper is down or every account fails. */
 export function DayLens(): React.JSX.Element {
   const now = useNow()
+  const minuteNow = truncateToMinute(now)
   const [range, setRange] = useState<DayRange>(initialRange)
   const viewStart = useMemo(() => {
-    const base = startOfDay(new Date(now))
+    const base = startOfDay(new Date(minuteNow))
     if (range === 'tomorrow') base.setDate(base.getDate() + 1)
     return base
-  }, [now, range])
+  }, [minuteNow, range])
   const spanDays = range === 'week' ? 7 : 1
   const { events } = useCalendarEvents(viewStart, spanDays)
 
@@ -76,8 +86,12 @@ export function DayLens(): React.JSX.Element {
         <SegmentGroup label="Day range" value={range} onChange={(next) => setRange(next as DayRange)} options={RANGE_OPTIONS} />
       </div>
       <DayHeader now={now} title={title} sub={sub} />
-      <DayTimeline events={events} now={now} viewStart={viewStart} spanDays={spanDays} emptyLabel={emptyLabel} />
-      <WidgetGrid events={events} now={now} />
+      {/* The timeline only reads `now` for past-muting and the now-marker —
+       * both minute-fine — so it gets the truncated clock: the lens
+       * re-renders per second for the header, and the rest of the board
+       * must not ride along (mok-gzm). */}
+      <DayTimeline events={events} now={minuteNow} viewStart={viewStart} spanDays={spanDays} emptyLabel={emptyLabel} />
+      <WidgetGrid />
     </div>
   )
 }
