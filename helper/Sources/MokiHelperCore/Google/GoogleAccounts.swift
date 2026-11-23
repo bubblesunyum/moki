@@ -302,9 +302,9 @@ public struct GoogleAccountsService: Sendable {
     /// Moki's file; this reads only Moki's own token file and never touches
     /// psymail paths. Unknown addresses surface as `auth_expired`.
     public func accessToken(for address: String) async throws -> String {
+        let store = GoogleTokenStore(locations: locations)
         guard
-            let refreshToken = GoogleTokenStore(locations: locations)
-                .readMokiTokens()[address]
+            let refreshToken = store.readMokiTokens()[address]
         else {
             throw AppError(
                 code: "auth_expired",
@@ -312,8 +312,41 @@ public struct GoogleAccountsService: Sendable {
         }
         let config = try OAuthClientConfig.load(
             locations: locations, environment: environment)
-        return try await shared.tokenCache(config: config, session: session)
-            .accessToken(for: address, refreshToken: refreshToken)
+        let cache = shared.tokenCache(config: config, session: session)
+        return try await mintAccessToken(
+            address: address, refreshToken: refreshToken, store: store, cache: cache)
+    }
+
+    /// Mint through the cache, healing a proven-dead Moki token from
+    /// psymail-mini: when the stored refresh token draws `auth_expired`
+    /// (invalid_grant), the user may have re-authed in psymail-mini since
+    /// Moki's copy was saved, so re-read psymail's files fresh and retry
+    /// once with a different token. A verified replacement overwrites the
+    /// dead copy; anything else rethrows the original error. Transient
+    /// failures (`unreachable`) never trigger a re-read, and a live Moki
+    /// token — including a wider Moki-minted grant — is never replaced.
+    private func mintAccessToken(
+        address: String, refreshToken: String, store: GoogleTokenStore,
+        cache: GoogleAccessTokenCache
+    ) async throws -> String {
+        do {
+            return try await cache.accessToken(for: address, refreshToken: refreshToken)
+        } catch let mintError as AppError where mintError.code == "auth_expired" {
+            guard
+                let fresh = await shared.importer.reimport(timeout: psymailImportTimeout)?
+                    .tokens[address],
+                fresh != refreshToken
+            else {
+                throw mintError
+            }
+            do {
+                let token = try await cache.accessToken(for: address, refreshToken: fresh)
+                store.saveRefreshToken(fresh, for: address)
+                return token
+            } catch {
+                throw mintError
+            }
+        }
     }
 
     /// Every known Gmail account with its profile, plus the psymail-import
@@ -356,8 +389,9 @@ public struct GoogleAccountsService: Sendable {
         for address in refreshTokens.keys.sorted() {
             guard let refreshToken = refreshTokens[address] else { continue }
             do {
-                let accessToken = try await cache.accessToken(
-                    for: address, refreshToken: refreshToken)
+                let accessToken = try await mintAccessToken(
+                    address: address, refreshToken: refreshToken,
+                    store: store, cache: cache)
                 let profile = try await fetchGoogleProfile(
                     accessToken: accessToken, session: session)
                 accounts.append(

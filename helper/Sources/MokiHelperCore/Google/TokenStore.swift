@@ -175,16 +175,52 @@ public final class PsymailTokenImporter: @unchecked Sendable {
     /// (the background task keeps running and still persists on completion).
     public func wait(timeout: Duration) async -> PsymailImportOutcome? {
         let current = ensureTask()
-        // Not a task group: a group waits for every child before returning,
-        // and awaiting `current.value` ignores cancellation, so the deadline
-        // would never fire while the read is blocked.
-        let race = FirstResult<PsymailImportOutcome?>()
+        return await race(operation: { await current.value }, timeout: timeout)
+    }
+
+    /// Fresh one-shot re-read of psymail-mini's token files, never cached:
+    /// the heal path when Moki's stored token for an address is proven dead
+    /// (psymail-mini may hold a newer grant after a re-auth there). Persists
+    /// nothing itself — the caller persists only a token it verified by
+    /// minting, so a wider Moki-minted grant is never clobbered by a read.
+    public func reimport(timeout: Duration) async -> PsymailImportOutcome? {
+        let locations = locations
+        let reader = reader
+        return await race(
+            operation: {
+                var tokens: RefreshTokenMap = [:]
+                var hadSources = false
+                let urls = GoogleTokenStore(locations: locations).psymailTokenURLs()
+                for url in urls {
+                    guard let data = await reader(url) else { continue }
+                    hadSources = true
+                    guard
+                        let map = try? JSONDecoder().decode(
+                            RefreshTokenMap.self, from: data)
+                    else { continue }
+                    for (address, token) in map where tokens[address] == nil {
+                        tokens[address] = token
+                    }
+                }
+                return PsymailImportOutcome(tokens: tokens, hadSources: hadSources)
+            }, timeout: timeout)
+    }
+
+    /// Resolve with whichever arrives first: the operation or the deadline.
+    /// Not a task group: a group waits for every child before returning,
+    /// and awaiting a task value ignores cancellation, so the deadline
+    /// would never fire while the read is blocked.
+    private func race(
+        operation: @escaping @Sendable () async -> PsymailImportOutcome,
+        timeout: Duration
+    ) async -> PsymailImportOutcome? {
+        let gate = FirstResult<PsymailImportOutcome?>()
         return await withCheckedContinuation { continuation in
-            race.install(continuation)
-            Task { race.resolve(await current.value) }
+            gate.install(continuation)
+            Task { gate.resolve(await operation()) }
             Task {
                 try? await Task.sleep(for: timeout)
-                race.resolve(nil)
+                gate.resolve(nil)
             }
         }
     }

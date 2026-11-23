@@ -333,8 +333,184 @@ struct GoogleAccountsTests {
             ])
     }
 
-    @Test func accountsListIsolatesRefreshServerError() async throws {
+    // MARK: - dead-grant heal from psymail
+
+    @Test func deadMokiTokenHealsFromFreshPsymailRead() async throws {
         let (home, scratch) = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let locations = GoogleLocations(homeDirectoryURL: home)
+        try writeTokens(["heal@example.com": "dead-refresh"], to: locations.mokiTokensURL)
+
+        // psymail-mini holds a newer grant (user re-authed there).
+        let psymailReader: PsymailFileReader = { _ in
+            jsonData(["heal@example.com": "live-refresh"])
+        }
+
+        StubURLProtocol.setHandler { request in
+            let url = request.url!.absoluteString
+            if url == "https://oauth2.googleapis.com/token" {
+                let body = httpBodyData(of: request).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                if body.contains("refresh_token=dead-refresh") {
+                    return (
+                        httpResponse(url: request.url!, status: 400),
+                        jsonData(["error": "invalid_grant"])
+                    )
+                }
+                return (
+                    httpResponse(url: request.url!, status: 200),
+                    jsonData(["access_token": "ya29.live", "expires_in": 3600])
+                )
+            }
+            return (
+                httpResponse(url: request.url!, status: 200),
+                jsonData(["name": "Healed User", "picture": "https://example.com/h.png"])
+            )
+        }
+        defer { StubURLProtocol.clear() }
+
+        let service = GoogleAccountsService(
+            locations: locations,
+            environment: [
+                "MOKI_GOOGLE_CLIENT_ID": "cid", "MOKI_GOOGLE_CLIENT_SECRET": "s",
+            ],
+            session: makeStubSession(),
+            psymailReader: psymailReader)
+        let result = try await service.listAccounts()
+        #expect(
+            result.accounts == [
+                GoogleAccount(
+                    address: "heal@example.com", name: "Healed User",
+                    photoURL: "https://example.com/h.png", status: .ok),
+            ])
+        // The verified replacement overwrote the dead copy.
+        let saved = try JSONDecoder().decode(
+            [String: String].self, from: Data(contentsOf: locations.mokiTokensURL))
+        #expect(saved["heal@example.com"] == "live-refresh")
+    }
+
+    @Test func deadEverywhereStaysExpiredAndKeepsMokiToken() async throws {
+        let (home, scratch) = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let locations = GoogleLocations(homeDirectoryURL: home)
+        try writeTokens(["gone@example.com": "dead-refresh"], to: locations.mokiTokensURL)
+
+        // psymail-mini holds the same dead grant: nothing newer to heal with.
+        let psymailReader: PsymailFileReader = { _ in
+            jsonData(["gone@example.com": "dead-refresh"])
+        }
+
+        StubURLProtocol.setHandler { request in
+            if request.url?.absoluteString == "https://oauth2.googleapis.com/token" {
+                return (
+                    httpResponse(url: request.url!, status: 400),
+                    jsonData(["error": "invalid_grant"])
+                )
+            }
+            return (httpResponse(url: request.url!, status: 500), Data())
+        }
+        defer { StubURLProtocol.clear() }
+
+        let service = GoogleAccountsService(
+            locations: locations,
+            environment: [
+                "MOKI_GOOGLE_CLIENT_ID": "cid", "MOKI_GOOGLE_CLIENT_SECRET": "s",
+            ],
+            session: makeStubSession(),
+            psymailReader: psymailReader)
+        let result = try await service.listAccounts()
+        #expect(result.accounts == [GoogleAccount(address: "gone@example.com", status: .authExpired)])
+        let saved = try JSONDecoder().decode(
+            [String: String].self, from: Data(contentsOf: locations.mokiTokensURL))
+        #expect(saved == ["gone@example.com": "dead-refresh"])
+    }
+
+    @Test func liveMokiTokenNeverReplacedByPsymail() async throws {
+        let (home, scratch) = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let locations = GoogleLocations(homeDirectoryURL: home)
+        try writeTokens(["ok@example.com": "moki-live"], to: locations.mokiTokensURL)
+
+        // A different psymail grant must not clobber the live Moki one.
+        let psymailReader: PsymailFileReader = { _ in
+            jsonData(["ok@example.com": "psymail-other"])
+        }
+
+        StubURLProtocol.setHandler { request in
+            if request.url?.absoluteString == "https://oauth2.googleapis.com/token" {
+                let body = httpBodyData(of: request).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                #expect(body.contains("refresh_token=moki-live"))
+                return (
+                    httpResponse(url: request.url!, status: 200),
+                    jsonData(["access_token": "ya29.ok", "expires_in": 3600])
+                )
+            }
+            return (
+                httpResponse(url: request.url!, status: 200),
+                jsonData(["name": "Live User"])
+            )
+        }
+        defer { StubURLProtocol.clear() }
+
+        let service = GoogleAccountsService(
+            locations: locations,
+            environment: [
+                "MOKI_GOOGLE_CLIENT_ID": "cid", "MOKI_GOOGLE_CLIENT_SECRET": "s",
+            ],
+            session: makeStubSession(),
+            psymailReader: psymailReader)
+        let result = try await service.listAccounts()
+        #expect(
+            result.accounts == [
+                GoogleAccount(address: "ok@example.com", name: "Live User", status: .ok),
+            ])
+        let saved = try JSONDecoder().decode(
+            [String: String].self, from: Data(contentsOf: locations.mokiTokensURL))
+        #expect(saved == ["ok@example.com": "moki-live"])
+    }
+
+    @Test func accessTokenHealsDeadTokenFromPsymail() async throws {
+        let (home, scratch) = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let locations = GoogleLocations(homeDirectoryURL: home)
+        try writeTokens(["heal@example.com": "dead-refresh"], to: locations.mokiTokensURL)
+
+        let psymailReader: PsymailFileReader = { _ in
+            jsonData(["heal@example.com": "live-refresh"])
+        }
+
+        StubURLProtocol.setHandler { request in
+            if request.url?.absoluteString == "https://oauth2.googleapis.com/token" {
+                let body = httpBodyData(of: request).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                if body.contains("refresh_token=dead-refresh") {
+                    return (
+                        httpResponse(url: request.url!, status: 400),
+                        jsonData(["error": "invalid_grant"])
+                    )
+                }
+                return (
+                    httpResponse(url: request.url!, status: 200),
+                    jsonData(["access_token": "ya29.live", "expires_in": 3600])
+                )
+            }
+            return (httpResponse(url: request.url!, status: 500), Data())
+        }
+        defer { StubURLProtocol.clear() }
+
+        let service = GoogleAccountsService(
+            locations: locations,
+            environment: [
+                "MOKI_GOOGLE_CLIENT_ID": "cid", "MOKI_GOOGLE_CLIENT_SECRET": "s",
+            ],
+            session: makeStubSession(),
+            psymailReader: psymailReader)
+        let token = try await service.accessToken(for: "heal@example.com")
+        #expect(token == "ya29.live")
+        let saved = try JSONDecoder().decode(
+            [String: String].self, from: Data(contentsOf: locations.mokiTokensURL))
+        #expect(saved["heal@example.com"] == "live-refresh")
+    }
+
+    @Test func accountsListIsolatesRefreshServerError() async throws {        let (home, scratch) = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: scratch) }
         let locations = GoogleLocations(homeDirectoryURL: home)
         try writeTokens(
