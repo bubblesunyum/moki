@@ -457,12 +457,16 @@ describe('FeedLens', () => {
     expect(rule).not.toMatch(/height\s*:/)
   })
 
-  it('floats the toolbar over a full-height scroll', () => {
-    // The toolbar overlays the scroll as an absolute top strip, so the
-    // scroll runs the whole column and cards slide under the bar; the
-    // content clears the 36px bar at rest through its own padding-top.
+  it('floats the toolbar over a full-bleed scroll, padded off the top edge', () => {
+    // The scroll is a flat scrolling view, so it runs to the window's
+    // edges; the toolbar is chrome floating over it and carries the 12px
+    // top inset itself. The content clears 12 + the 36px bar + 12px gap.
     expect(feedCss).toMatch(/\.moki-feed-toolbar\s*\{[^}]*position:\s*absolute/)
-    expect(feedCss).toMatch(/\.moki-feed-content\s*\{[^}]*padding-top:\s*48px/)
+    expect(feedCss).toMatch(/\.moki-feed-toolbar\s*\{[^}]*top:\s*var\(--moki-space-12\)/)
+    expect(feedCss).toMatch(/\.moki-feed-content\s*\{[^}]*padding-top:\s*60px/)
+    // Scroll-into-view has to clear the same 12 + 36 + 12 the content does,
+    // or a capture of a below-fold row photographs it touching the bar.
+    expect(feedCss).toMatch(/\.moki-feed-scroll\s*\{[^}]*scroll-padding-top:\s*60px/)
   })
 
   it('fetches extra feed pages on load when the capture knob asks for them', async () => {

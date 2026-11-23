@@ -30,7 +30,10 @@
  * base (cf .moki-docs-sidebar-pin). */
 .moki-feed-toolbar {
   position: absolute;
-  top: 0;
+  /* 12px off the window's top edge: the scroll under it is full-bleed (a
+   * flat scrolling view runs to every edge), so the chrome is the thing
+   * that carries the inset, not the column. */
+  top: var(--moki-space-12);
   left: 0;
   right: 0;
   z-index: 1;
@@ -56,8 +59,9 @@
   overflow-y: auto;
   /* Cards slide under the floating toolbar, so scroll-into-view (the
    * MOKI_SCROLL_TO capture knob and any future anchor) must land rows
-   * below the bar, not behind it. */
-  scroll-padding-top: 48px;
+   * below the bar, not behind it: the same 12px inset + 36px bar + 12px
+   * gap the content carries at rest. */
+  scroll-padding-top: 60px;
 }
 
 .moki-feed-content {
@@ -68,10 +72,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--moki-space-12);
-  /* The toolbar floats over the scroll: 36px bar + the Figma node's 12px
-   * toolbar→content gap. At rest the first section clears the bar; while
-   * scrolling, cards slide under it (the scroll itself is full-bleed). */
-  padding-top: 48px;
+  /* The toolbar floats over the full-bleed scroll: its 12px top inset +
+   * 36px bar + the Figma node's 12px toolbar→content gap. At rest the first
+   * section clears the bar; while scrolling, cards slide under it and in
+   * the 12px band above it (the scroll runs to the window's top edge). */
+  padding-top: 60px;
   padding-bottom: var(--moki-space-24);
 }
 
