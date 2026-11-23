@@ -163,17 +163,26 @@
  * shrink-0), so the button itself is the flex column. Large cards carry no
  * padding of their own and gap at 16px — the Figma frame's own cover→text
  * gap — with the text block carrying the side and bottom inset. */
+.moki-feed-card--large {
+  display: flex;
+  flex-direction: column;
+}
+
 .moki-feed-card--large .moki-feed-hit {
   display: flex;
   flex-direction: column;
+  /* The hit grows so the flex-[1_0_0] cover can consume a stretched card's
+   * leftover; basis auto keeps an unstretched card at content height. */
+  flex: 1 1 auto;
   gap: 16px;
 }
 
 /* Side covers bleed flush to the card edges like the featured one: no card
  * padding (Figma frame has none), the text block below insets itself. The
- * card stays a flex column on purpose — it stretches the hit inside, which
- * is what lets the flex-[1_0_0] cover fill equal-height rows (trio/duo
- * grids, the side stack) instead of hugging its content. */
+ * card and the hit each pass height down the chain (card flex column, hit
+ * flex-[1_1_auto], cover flex-[1_0_0]) so the cover fills a stretched card
+ * in equal-height rows — trio/duo grids, the side stack — instead of
+ * leaving dead glass below the text. */
 .moki-feed-card--side {
   display: flex;
   flex-direction: column;
@@ -245,11 +254,13 @@
 }
 
 /* Side cards stack cover above the text block inside one hit area: the hit
- * is the flex column with no gap of its own — the text block's 20px padding
- * (Figma p-[20px]) is the whole cover→title space. */
+ * grows (basis auto) so a stretched card's leftover lands in the
+ * flex-[1_0_0] cover, and the text block's 20px padding (Figma p-[20px]) is
+ * the whole cover→title space — the hit carries no gap of its own. */
 .moki-feed-card--side .moki-feed-hit {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
 }
 
 .moki-feed-text--side {

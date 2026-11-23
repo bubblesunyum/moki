@@ -13,6 +13,7 @@ export interface CaptureSelection {
   range: string | undefined
   peek: string | undefined
   scrollTo: string | undefined
+  feedPages: string | undefined
 }
 
 function trimToUndefined(value: string | undefined): string | undefined {
@@ -38,6 +39,9 @@ function trimToUndefined(value: string | undefined): string | undefined {
  * tile's Peek on that URL.
  * MOKI_SCROLL_TO=<test id> scrolls that data-testid into view (tall
  * lenses: e.g. the Docs sections below the fold).
+ * MOKI_FEED_PAGES=<n> fetches that many feed pages on load, so
+ * below-the-fold feed states (the compact strip only exists once enough
+ * threads have arrived) are on screen for MOKI_SCROLL_TO to pin.
  * Unset behaves exactly as today; unknown values fall back in the renderer
  * with a console warning, never a blank pane. */
 export function captureSelectionFromEnv(env: NodeJS.ProcessEnv = process.env): CaptureSelection {
@@ -52,7 +56,8 @@ export function captureSelectionFromEnv(env: NodeJS.ProcessEnv = process.env): C
     inspector: trimToUndefined(env['MOKI_INSPECTOR']),
     range: trimToUndefined(env['MOKI_DAY_RANGE']),
     peek: trimToUndefined(env['MOKI_DAY_PEEK']),
-    scrollTo: trimToUndefined(env['MOKI_SCROLL_TO'])
+    scrollTo: trimToUndefined(env['MOKI_SCROLL_TO']),
+    feedPages: trimToUndefined(env['MOKI_FEED_PAGES'])
   }
 }
 
@@ -71,7 +76,8 @@ export function withCaptureSelection(url: string, selection: CaptureSelection): 
     selection.inspector === undefined &&
     selection.range === undefined &&
     selection.peek === undefined &&
-    selection.scrollTo === undefined
+    selection.scrollTo === undefined &&
+    selection.feedPages === undefined
   )
     return url
   try {
@@ -87,6 +93,7 @@ export function withCaptureSelection(url: string, selection: CaptureSelection): 
     if (selection.range !== undefined) parsed.searchParams.set('mokiRange', selection.range)
     if (selection.peek !== undefined) parsed.searchParams.set('mokiPeek', selection.peek)
     if (selection.scrollTo !== undefined) parsed.searchParams.set('mokiScrollTo', selection.scrollTo)
+    if (selection.feedPages !== undefined) parsed.searchParams.set('mokiFeedPages', selection.feedPages)
     return parsed.toString()
   } catch {
     return url
@@ -108,6 +115,7 @@ export function captureSelectionQuery(selection: CaptureSelection): Record<strin
   if (selection.range !== undefined) query['mokiRange'] = selection.range
   if (selection.peek !== undefined) query['mokiPeek'] = selection.peek
   if (selection.scrollTo !== undefined) query['mokiScrollTo'] = selection.scrollTo
+  if (selection.feedPages !== undefined) query['mokiFeedPages'] = selection.feedPages
   return query
 }
 

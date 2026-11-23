@@ -302,6 +302,31 @@ describe('FeedLens', () => {
     expect(feedCss).toMatch(/\.moki-feed-peek\s*\{[^}]*height:\s*min\(860px,\s*100%\)/)
   })
 
+  it('passes stretched card height down to the cover (card → hit → cover)', () => {
+    // Static source assertions, same pattern as the stylesheet test: a flex
+    // column stretches children on the cross axis only, so the hit must
+    // grow for the flex-[1_0_0] cover to consume a stretched card's
+    // leftover — otherwise the slack pools as dead glass below the text.
+    expect(feedCss).toMatch(/\.moki-feed-card--large\s*\{[^}]*display:\s*flex/)
+    expect(feedCss).toMatch(
+      /\.moki-feed-card--large\s+\.moki-feed-hit\s*\{[^}]*flex:\s*1 1 auto/
+    )
+    expect(feedCss).toMatch(
+      /\.moki-feed-card--side\s+\.moki-feed-hit\s*\{[^}]*flex:\s*1 1 auto/
+    )
+    expect(feedCss).toMatch(/\.moki-feed-side\s*>\s*\.moki-feed-card\s*\{[^}]*flex:\s*1 1 0/)
+  })
+
+  it('fetches extra feed pages on load when the capture knob asks for them', async () => {
+    window.history.replaceState({}, '', '/?mokiFeedPages=2')
+    mockPagedBridge([[thread('t1')], [thread('t2')]])
+    renderFeed()
+
+    // Page two arrives on load without a tab switch — the knob feeds the
+    // below-the-fold states (the compact strip) a capture then scrolls to.
+    expect(await screen.findByText('Subject t2')).toBeDefined()
+  })
+
   it('shows email images over the gradient when the body carries one', async () => {
     const photo = 'https://example.com/photo.jpg'
     const htmlThreads = [thread('t1')]

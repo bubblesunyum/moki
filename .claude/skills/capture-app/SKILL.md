@@ -23,6 +23,13 @@ thread), `MOKI_SEGMENT=<source>` for that Messages segment
 opens on load (composes with `MOKI_DOC=<row id>` to pin the preview).
 All compose; unknown values warn and keep the defaults.
 
+- `MOKI_SCROLL_TO=<test id>` — scroll that `data-testid` into view (tall
+  lenses; the Docs sections below the fold, or a feed section row).
+- `MOKI_FEED_PAGES=<n>` — fetch that many feed pages on load, so
+  below-the-fold feed states exist to scroll to (the compact strip only
+  appears once enough threads have arrived; compose with
+  `MOKI_SCROLL_TO=feed-compact-row-<section index>`). Unknown values warn
+  and keep one page.
 - `MOKI_FIXTURES=1` — canned mail and accounts, no network, no sign-in, no
   macOS consent prompt. Drop it to see real Gmail.
 - `MOKI_THREAD=<id>` — select that thread instead of the first row, e.g.

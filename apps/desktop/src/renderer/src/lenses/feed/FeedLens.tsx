@@ -27,6 +27,28 @@ import './FeedLens.css'
 
 export type FeedTab = 'all' | 'unread' | 'saved'
 
+/* Capture override (dev only, via ?mokiFeedPages= on the startup URL,
+ * mirroring ?mokiTab=): fetches that many feed pages on load. The compact
+ * strip only exists once enough threads have arrived, so a capture below
+ * the fold needs the pages upfront before ?mokiScrollTo= can pin the row.
+ * A missing or bad value reads as 1 — just the first page, nothing extra
+ * fetched. */
+function readCaptureFeedPages(): number {
+  let raw: string | undefined
+  try {
+    raw = new URLSearchParams(window.location.search).get('mokiFeedPages')?.trim()
+  } catch {
+    return 1
+  }
+  if (raw === undefined) return 1
+  const pages = Number(raw)
+  if (!Number.isInteger(pages) || pages < 1) {
+    console.warn(`[capture] ignoring mokiFeedPages="${raw}" — not a positive integer`)
+    return 1
+  }
+  return pages
+}
+
 /* Text tabs (no icons): All vs client-side unread/saved filters.
  * Saved = thread.pinned. */
 const TAB_OPTIONS: SegmentOption[] = [
@@ -294,6 +316,18 @@ export function FeedLens(): React.JSX.Element {
    * still unfetched must not read as clear: keep advancing until a matching
    * row arrives or pages exhaust (the BundleLens unread-tab pattern). */
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = inbox
+
+  /* The capture knob's extra pages arrive one per settle: each pass fires
+   * one fetch while short of the count, parking on the error state rather
+   * than re-firing against a failing page (the isError guard pattern). */
+  const [feedPagesWanted] = useState(readCaptureFeedPages)
+  const feedPagesFetched = useRef(0)
+  useEffect(() => {
+    if (feedPagesFetched.current >= feedPagesWanted - 1) return
+    if (!hasNextPage || isFetchingNextPage || inbox.isError) return
+    feedPagesFetched.current += 1
+    void fetchNextPage()
+  }, [feedPagesWanted, hasNextPage, isFetchingNextPage, inbox.isError, fetchNextPage])
   /* A persistently failing page must park on the retry state: without the
    * isError guard this re-fires forever (hasNextPage stays true while the
    * fetch keeps rejecting), spamming mail.listThreads and never showing
