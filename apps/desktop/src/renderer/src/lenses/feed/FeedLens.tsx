@@ -14,7 +14,6 @@ import {
   type SegmentOption
 } from '../../ui'
 import { useShell } from '../../shell/ShellProvider'
-import { formatListDate } from '../mail/formatListDate'
 import { useAccounts } from '../mail/hooks/useAccounts'
 import { useInboxThreads } from '../mail/hooks/useInboxThreads'
 import type { ThreadSelection } from '../mail/hooks/useSelectedThread'
@@ -60,8 +59,8 @@ function cardLabel(thread: ThreadSummary): string {
 }
 
 /* Source line: the sender's avatar (psymail's 18px SenderAvatar with its
- * top-left unread dot) plus the sender name and the list date. Read state
- * lives on the title, never here. */
+ * top-left unread dot) plus the sender name. Read state lives on the title,
+ * never here. No timestamp — the Figma source line is the name alone. */
 function FeedSource({ thread }: { thread: ThreadSummary }): React.JSX.Element {
   const sender = senderNameOf(thread)
   const photo = useSenderPhoto(thread.from.address)
@@ -78,7 +77,6 @@ function FeedSource({ thread }: { thread: ThreadSummary }): React.JSX.Element {
       <Text variant="control" className="moki-feed-source-name">
         {sender}
       </Text>
-      <Text variant="small">{formatListDate(thread.date)}</Text>
     </span>
   )
 }
@@ -161,10 +159,12 @@ function FeedCard({
       <GlassPane className="moki-feed-card moki-feed-card--side">
         <button type="button" className="moki-feed-hit" onClick={() => onOpen(thread)} aria-label={cardLabel(thread)}>
           <FeedImageWell thread={thread} wellClassName="moki-feed-cover moki-feed-cover--side" />
-          <Text variant="title" tone={thread.unread ? 'ink' : 'muted'} className={titleClass}>
-            {titleOf(thread)}
-          </Text>
-          <FeedSource thread={thread} />
+          <span className="moki-feed-text moki-feed-text--side">
+            <Text variant="title" tone={thread.unread ? 'ink' : 'muted'} className={titleClass}>
+              {titleOf(thread)}
+            </Text>
+            <FeedSource thread={thread} />
+          </span>
         </button>
       </GlassPane>
     )

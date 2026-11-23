@@ -2,8 +2,9 @@
  * a content-seeded rotation of lead / lead-flip / trio / duo / spotlight
  * blocks with a single compact strip per cycle. Own layout; never
  * import ../mail/InboxLayout.css. Raw rgba() is limited to the cover-glow
- * and peek-backdrop overlays, which have no token equivalent; the 8px and
- * 6px text gaps match the Figma node gaps. */
+ * and peek-backdrop overlays, which have no token equivalent; the 16px
+ * cover→text gap, 20px text inset, 8px and 6px text gaps match the Figma
+ * node values. */
 
 .moki-feed-lens {
   flex: 1;
@@ -144,8 +145,8 @@
 }
 
 /* One card in four sizes: the base keeps the glass clipping, the modifier
- * picks the padding. Large sizes bleed the cover to the card edges with the
- * text inset; side and compact inset the whole card. */
+ * picks the padding. Every cover bleeds flush to the card edges (the card's
+ * 12px clip rounds the outer corners); only the text insets. */
 .moki-feed-card {
   min-width: 0;
   overflow: hidden;
@@ -153,18 +154,19 @@
 
 /* The cover fills the card above the text (Figma: cover flex-[1_0_0], text
  * shrink-0), so the button itself is the flex column. Large cards carry no
- * padding of their own — the cover bleeds edge to edge and the text wrapper
- * insets. */
+ * padding of their own and gap at 16px — the Figma frame's own cover→text
+ * gap — with the text block carrying the side and bottom inset. */
 .moki-feed-card--large .moki-feed-hit {
   display: flex;
   flex-direction: column;
+  gap: 16px;
 }
 
+/* Side covers bleed flush to the card edges like the featured one: no card
+ * padding (Figma frame has none), the text block below insets itself. */
 .moki-feed-card--side {
-  padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: var(--moki-space-8);
 }
 
 /* Figma compact: no card padding — the 81px cover bleeds flush to the left
@@ -223,22 +225,26 @@
 }
 
 /* Figma: the large-card text block gaps at 8px (title, snippet, source),
- * inset 20px at the sides and bottom, no top inset — the cover above
- * carries it. Featured and spotlight share it; only their cover floors
- * differ. */
+ * inset 20px at the sides and bottom; the frame's 16px gap above separates
+ * it from the cover. Featured and spotlight share it; only their cover
+ * floors differ. */
 .moki-feed-text--featured,
 .moki-feed-text--spotlight {
   gap: var(--moki-space-8);
   padding: 0 20px 20px;
 }
 
-/* Side cards stack cover, title and source inside one hit area: the button
- * itself is the flex column so the rhythm applies (a bare block would
- * collapse the side-card gap and kiss the source to the title line). */
+/* Side cards stack cover above the text block inside one hit area: the hit
+ * is the flex column with no gap of its own — the text block's 20px padding
+ * (Figma p-[20px]) is the whole cover→title space. */
 .moki-feed-card--side .moki-feed-hit {
   display: flex;
   flex-direction: column;
+}
+
+.moki-feed-text--side {
   gap: var(--moki-space-8);
+  padding: 20px;
 }
 
 /* The side cover fills the card above its title (Figma flex-[1_0_0]) and
