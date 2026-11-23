@@ -2,8 +2,8 @@
  * a content-seeded rotation of lead / lead-flip / trio / duo / spotlight
  * blocks with a single compact strip per cycle. Own layout; never
  * import ../mail/InboxLayout.css. Raw rgba() is limited to the cover-glow
- * and peek-backdrop overlays, which have no token equivalent; the 6px
- * compact-text gap matches the Figma node gap. */
+ * and peek-backdrop overlays, which have no token equivalent; the 8px and
+ * 6px text gaps match the Figma node gaps. */
 
 .moki-feed-lens {
   flex: 1;
@@ -115,6 +115,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* The compact strip rides a quad track (the Figma "More" row: four 261px
+ * cards across the 1080 content width). */
+.moki-feed-grid--quad {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .moki-feed-spotlight-wrap {
   min-width: 0;
 }
@@ -145,25 +151,36 @@
   overflow: hidden;
 }
 
-.moki-feed-card--large {
-  /* No padding: the cover bleeds edge to edge, the text wrapper insets. */
+/* The cover fills the card above the text (Figma: cover flex-[1_0_0], text
+ * shrink-0), so the button itself is the flex column. Large cards carry no
+ * padding of their own — the cover bleeds edge to edge and the text wrapper
+ * insets. */
+.moki-feed-card--large .moki-feed-hit {
+  display: flex;
+  flex-direction: column;
 }
 
 .moki-feed-card--side {
   padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: var(--moki-space-12);
+  gap: var(--moki-space-8);
 }
 
+/* Figma compact: no card padding — the 81px cover bleeds flush to the left
+ * edge and the card's own 12px radius clips it. */
 .moki-feed-card--compact {
-  padding: 16px;
+  padding: 0;
 }
 
 .moki-feed-cover {
   display: block;
   position: relative;
   overflow: hidden;
+  /* The cover keeps the card radius of its own (Figma node): where it sits
+   * flush to the card edge the card's clip covers the outer corners, and the
+   * inner corners read rounded against the text below. */
+  border-radius: var(--moki-radius-card);
 }
 
 /* Email photo over the sender gradient: the gradient is always behind (the
@@ -188,12 +205,16 @@
     radial-gradient(260px 180px at 85% 90%, rgba(255, 255, 255, 0.16), transparent 70%);
 }
 
+/* Large covers fill what remains of the card (Figma flex-[1_0_0]); the
+ * min-heights are the floors so an unstretched card keeps its presence. */
 .moki-feed-cover--featured {
-  height: 380px;
+  flex: 1 1 0;
+  min-height: 380px;
 }
 
 .moki-feed-cover--spotlight {
-  height: 420px;
+  flex: 1 1 0;
+  min-height: 420px;
 }
 
 .moki-feed-text {
@@ -201,28 +222,30 @@
   flex-direction: column;
 }
 
-.moki-feed-text--featured {
-  gap: var(--moki-space-12);
-  padding: 0 20px 20px;
-}
-
+/* Figma: the large-card text block gaps at 8px (title, snippet, source),
+ * inset 20px at the sides and bottom, no top inset — the cover above
+ * carries it. Featured and spotlight share it; only their cover floors
+ * differ. */
+.moki-feed-text--featured,
 .moki-feed-text--spotlight {
-  gap: var(--moki-space-12);
+  gap: var(--moki-space-8);
   padding: 0 20px 20px;
 }
 
-/* Side cards stack cover, source and title inside one hit area: the button
- * itself is the flex column so the 12px rhythm applies (a bare block would
- * collapse the side-card gap and kiss the title to the source line). */
+/* Side cards stack cover, title and source inside one hit area: the button
+ * itself is the flex column so the rhythm applies (a bare block would
+ * collapse the side-card gap and kiss the source to the title line). */
 .moki-feed-card--side .moki-feed-hit {
   display: flex;
   flex-direction: column;
-  gap: var(--moki-space-12);
+  gap: var(--moki-space-8);
 }
 
+/* The side cover fills the card above its title (Figma flex-[1_0_0]) and
+ * carries the card radius on all four corners inside the 20px padding. */
 .moki-feed-cover--side {
-  height: 160px;
-  border-radius: var(--moki-radius-row);
+  flex: 1 1 0;
+  min-height: 160px;
 }
 
 .moki-feed-source {
@@ -262,9 +285,10 @@
 
 .moki-feed-title--compact {
   font-size: 13px;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Sections ride through InfiniteList as rows: the sentinel and the
@@ -276,33 +300,27 @@
   padding: var(--moki-space-8) 0;
 }
 
+/* Figma compact row: the cover bleeds flush against the card's left edge —
+ * square, no radius of its own (the card's 12px clip carries the corners)
+ * and no glow; the 16px inset to the text is the text block's own padding. */
 .moki-feed-hit--row {
   display: flex;
   align-items: center;
-  gap: var(--moki-space-12);
 }
 
 .moki-feed-thumb {
-  width: 64px;
-  height: 64px;
+  width: 81px;
+  height: 81px;
   flex: none;
   display: block;
   position: relative;
   overflow: hidden;
-  border-radius: var(--moki-radius-row);
-}
-
-.moki-feed-thumb::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(48px 40px at 25% 20%, rgba(255, 255, 255, 0.28), transparent 70%);
 }
 
 .moki-feed-compact-text {
   flex: 1;
   min-width: 0;
+  padding: 0 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -376,16 +394,17 @@
   }
 
   .moki-feed-grid--trio,
-  .moki-feed-grid--duo {
+  .moki-feed-grid--duo,
+  .moki-feed-grid--quad {
     grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   }
 
   .moki-feed-cover--featured {
-    height: 280px;
+    min-height: 280px;
   }
 
   .moki-feed-cover--spotlight {
-    height: 300px;
+    min-height: 300px;
   }
 
   .moki-feed-peek-backdrop {

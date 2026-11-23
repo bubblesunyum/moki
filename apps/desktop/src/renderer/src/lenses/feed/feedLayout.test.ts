@@ -51,9 +51,14 @@ describe('feedLayout', () => {
     const compacts = kinds.filter((k) => k === 'compact').length
     expect(compacts).toBeGreaterThan(0)
     expect(compacts).toBeLessThan(kinds.length / 2)
-    // Each compact strip is a single row of at most three.
+    // Each compact strip is a single full row (the Figma "More" row is four
+    // cards across): at most four, and never a stranded sliver — a
+    // starved tail of one or two earns the spotlight/duo instead.
     for (const section of sections) {
-      if (section.kind === 'compact') expect(section.threads.length).toBeLessThanOrEqual(3)
+      if (section.kind === 'compact') {
+        expect(section.threads.length).toBeGreaterThanOrEqual(3)
+        expect(section.threads.length).toBeLessThanOrEqual(4)
+      }
     }
   })
 

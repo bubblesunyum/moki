@@ -51,7 +51,7 @@ const SECTION_SIZE: Record<FeedSectionKind, number> = {
   trio: 3,
   duo: 2,
   spotlight: 1,
-  compact: 3
+  compact: 4
 }
 
 function shuffledEditorials(seed: number): FeedSectionKind[] {
@@ -70,7 +70,7 @@ function shuffledEditorials(seed: number): FeedSectionKind[] {
 }
 
 /* Chunk threads into editorial sections. At most one compact row per cycle:
- * after every three editorial blocks a single compact strip (up to 3) breaks
+ * after every three editorial blocks a single compact strip (up to 4) breaks
  * the rhythm, then the grid returns to large layouts — the tail never decays
  * into rows and rows of compact cards. The pattern order is shuffled by the
  * content seed, so new mail re-cuts the whole grid. */
@@ -83,24 +83,25 @@ export function buildFeedSections(threads: readonly ThreadSummary[]): FeedSectio
   let orderIdx = 0
   while (index < threads.length) {
     const remaining = threads.length - index
-    // One compact strip per three editorials — never back-to-back (the
-    // counter resets on insert), never the opener (the grid should lead
-    // with presence, not rows).
-    if (sinceCompact >= 3 && remaining > 0) {
-      const take = Math.min(3, remaining)
-      sections.push({ kind: 'compact', threads: [...threads.slice(index, index + take)] })
-      index += take
-      sinceCompact = 0
-      continue
-    }
     // A starved tail earns its exact fit instead of fragmenting: a lone
     // thread wants the spotlight, a pair wants the duo — never a lead with
-    // a missing wing, never two spotlights where one duo belongs.
-    if (remaining <= 2 && sinceCompact < 3) {
+    // a missing wing, never a stranded sliver of a compact row — whatever
+    // the cycle counter says.
+    if (remaining <= 2) {
       const kind: FeedSectionKind = remaining === 1 ? 'spotlight' : 'duo'
       sections.push({ kind, threads: [...threads.slice(index, index + remaining)] })
       index += remaining
       sinceCompact += 1
+      continue
+    }
+    // One compact strip per three editorials — never back-to-back (the
+    // counter resets on insert), never the opener (the grid should lead
+    // with presence, not rows).
+    if (sinceCompact >= 3) {
+      const take = Math.min(SECTION_SIZE.compact, remaining)
+      sections.push({ kind: 'compact', threads: [...threads.slice(index, index + take)] })
+      index += take
+      sinceCompact = 0
       continue
     }
     let kind = order[orderIdx % order.length] ?? 'lead'

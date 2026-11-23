@@ -147,10 +147,10 @@ function FeedCard({
         <button type="button" className="moki-feed-hit moki-feed-hit--row" onClick={() => onOpen(thread)} aria-label={cardLabel(thread)}>
           <FeedImageWell thread={thread} wellClassName="moki-feed-thumb" />
           <span className="moki-feed-compact-text">
-            <FeedSource thread={thread} />
             <Text variant="title" tone={thread.unread ? 'ink' : 'muted'} className={titleClass}>
               {titleOf(thread)}
             </Text>
+            <FeedSource thread={thread} />
           </span>
         </button>
       </GlassPane>
@@ -161,10 +161,10 @@ function FeedCard({
       <GlassPane className="moki-feed-card moki-feed-card--side">
         <button type="button" className="moki-feed-hit" onClick={() => onOpen(thread)} aria-label={cardLabel(thread)}>
           <FeedImageWell thread={thread} wellClassName="moki-feed-cover moki-feed-cover--side" />
-          <FeedSource thread={thread} />
           <Text variant="title" tone={thread.unread ? 'ink' : 'muted'} className={titleClass}>
             {titleOf(thread)}
           </Text>
+          <FeedSource thread={thread} />
         </button>
       </GlassPane>
     )
@@ -178,13 +178,13 @@ function FeedCard({
       <button type="button" className="moki-feed-hit" onClick={() => onOpen(thread)} aria-label={cardLabel(thread)}>
         <FeedImageWell thread={thread} wellClassName={`moki-feed-cover ${coverClass}`} />
         <span className={`moki-feed-text ${textClass}`}>
-          <FeedSource thread={thread} />
           <Text variant="title" tone={thread.unread ? 'ink' : 'muted'} className={titleClass}>
             {titleOf(thread)}
           </Text>
           <Text variant="body" tone="muted" className="moki-feed-snippet">
             {thread.snippet}
           </Text>
+          <FeedSource thread={thread} />
         </span>
       </button>
     </GlassPane>
@@ -249,7 +249,7 @@ function FeedSectionView({
       )
     case 'compact':
       return (
-        <div className="moki-feed-grid moki-feed-grid--trio" data-testid={`feed-compact-row-${index}`}>
+        <div className="moki-feed-grid moki-feed-grid--quad" data-testid={`feed-compact-row-${index}`}>
           {section.threads.map((thread) => (
             <FeedCard key={`${thread.account}/${thread.id}`} thread={thread} variant="compact" onOpen={onOpen} />
           ))}
