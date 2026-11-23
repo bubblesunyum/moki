@@ -8,14 +8,16 @@ description: Screenshot the real Moki app (Electron + helper) for verification o
 The app photographs its own page, so this works with the display locked or
 asleep (OS screen capture does not).
 
-**The dev window opens without taking focus.** Unpackaged launches show
-inactively (`showInactive`), so a capture — or a rebuild that reopens the
-window — never pulls the user out of whatever app they were typing in. A
-second dev launch does the same. Click the window to interact with it. The
-capture log says whether the window was focused:
+**A scripted run never shows its window.** A capture keeps the window hidden:
+the renderer still paints while initially hidden, so the PNG is the same page,
+and nothing appears on screen or takes the focus — safe to run while the user
+is working in another app. `MOKI_VISIBLE=1` puts a capture back on screen
+(without activating Moki) when you want to watch it by eye; a plain
+`pnpm dev` shows the window inactively too. The capture log reports both
+states:
 
 ```
-[capture] wrote …/app.png (window focused: false)
+[capture] wrote …/app.png (window focused: false, visible: false)
 ```
 
 ```bash
@@ -45,6 +47,8 @@ All compose; unknown values warn and keep the defaults.
   surface without scripting a click (e.g. `MOKI_FEED_STATUS=work@example.com`).
 - `MOKI_FIXTURES=1` — canned mail and accounts, no network, no sign-in, no
   macOS consent prompt. Drop it to see real Gmail.
+- `MOKI_VISIBLE=1` — watch a capture on screen instead of hidden; overrides
+  `MOKI_CAPTURE`. The window shows without activating Moki.
 - `MOKI_THREAD=<id>` — select that thread instead of the first row, e.g.
   `MOKI_THREAD=f3` opens the 3-message Priya dinner thread on fixture mail.
   Unknown ids warn in the console and keep the first-row default — never a

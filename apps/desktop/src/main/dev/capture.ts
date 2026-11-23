@@ -127,6 +127,33 @@ export function captureSelectionQuery(selection: CaptureSelection): Record<strin
   return query
 }
 
+/* How a launch puts its window on screen. Packaged launches focus like any
+ * Mac app. Dev launches never grab focus — an agent's capture or a rebuilt
+ * main process reopens the window while the user may be typing in another
+ * app:
+ *   hidden   — a capture (MOKI_CAPTURE): the window is never shown.
+ *              capturePage still works (the renderer paints while initially
+ *              hidden), and a window that never appears takes neither the
+ *              screen nor the focus. This is Gooey's GOOEY_HIDDEN default,
+ *              and the only shape that survives a relaunch without
+ *              disturbing the user.
+ *   inactive — interactive `pnpm dev`: the window appears without activating
+ *              Moki, so it is there to click when the human wants it.
+ * Hidden stays a capture-only mode on purpose: a hidden run that did not
+ * ask for a capture has no window, no Dock tile and no way to quit itself.
+ * MOKI_VISIBLE=1 opts a capture back on screen (inactive) to watch it. */
+export type RunVisibility = 'hidden' | 'inactive' | 'focused'
+
+export function runVisibility(
+  env: NodeJS.ProcessEnv = process.env,
+  isPackaged = false
+): RunVisibility {
+  if (isPackaged) return 'focused'
+  if (env['MOKI_VISIBLE'] === '1') return 'inactive'
+  if (Boolean(env['MOKI_CAPTURE'])) return 'hidden'
+  return 'inactive'
+}
+
 /**
  * Dev-only: MOKI_CAPTURE=<path.png> writes a screenshot of the page once it has
  * settled (MOKI_CAPTURE_DELAY ms, default 3000), then MOKI_CAPTURE_QUIT=1 quits.
@@ -144,9 +171,10 @@ export function captureWhenSettled(win: BrowserWindow, quit: () => void): void {
          * written must not make this line report a focus state the capture
          * never saw. */
         const focused = win.isFocused()
+        const visible = win.isVisible()
         const image = await win.webContents.capturePage()
         await writeFile(path, image.toPNG())
-        console.log(`[capture] wrote ${path} (window focused: ${focused})`)
+        console.log(`[capture] wrote ${path} (window focused: ${focused}, visible: ${visible})`)
       } catch (err) {
         console.error(`[capture] failed: ${String(err)}`)
       }
