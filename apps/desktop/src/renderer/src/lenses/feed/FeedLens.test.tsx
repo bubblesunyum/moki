@@ -20,6 +20,11 @@ const feedTsx = readFileSync(
   join(process.cwd(), 'apps/desktop/src/renderer/src/lenses/feed/FeedLens.tsx'),
   'utf8'
 )
+const peekCss = readFileSync(join(process.cwd(), 'apps/desktop/src/renderer/src/ui/Peek.css'), 'utf8')
+const dayCss = readFileSync(
+  join(process.cwd(), 'apps/desktop/src/renderer/src/lenses/day/DayLens.css'),
+  'utf8'
+)
 
 afterEach(() => {
   cleanup()
@@ -406,7 +411,7 @@ describe('FeedLens', () => {
     expect(screen.getByText('Subject t1')).toBeDefined()
   })
 
-  it('opens the peek top-anchored and near-full-bleed', async () => {
+  it('opens the peek top-anchored in the shared card', async () => {
     mockBridge([thread('t1', { unread: true })])
     renderFeed()
 
@@ -418,13 +423,36 @@ describe('FeedLens', () => {
     expect(within(dialog).getByTestId('thread-pane').classList.contains('moki-thread--top')).toBe(true)
   })
 
-  it('sizes the content and peek from the stylesheet', () => {
-    // Static source assertions (the token-bound test below follows the same
-    // pattern): jsdom lays nothing out, so widths live here, not in pixels.
-    // Patterns stay whitespace-tolerant so formatting-only edits hold green.
-    expect(feedCss).toMatch(/\.moki-feed-content\s*\{[^}]*max-width:\s*1080px/)
-    expect(feedCss).toMatch(/\.moki-feed-peek\s*\{[^}]*width:\s*min\(1160px,\s*100%\)/)
-    expect(feedCss).toMatch(/\.moki-feed-peek\s*\{[^}]*height:\s*min\(860px,\s*100%\)/)
+  it('dismisses on Esc and restores the opener, never on an inside press', async () => {
+    mockBridge([thread('t1', { unread: true })])
+    renderFeed()
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    const opener = screen.getByRole('button', { name: /Sender t1/ })
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = await screen.findByRole('dialog')
+    // A press inside the card is not a backdrop dismiss.
+    fireEvent.mouseDown(dialog)
+    expect(screen.queryByRole('dialog')).not.toBeNull()
+    // Esc dismisses and focus lands back on the opener.
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('the shared geometry and filter-free contract live in ui/Peek.css, not the lenses', () => {
+    // jsdom lays nothing out, so the shared geometry (one content-column
+    // card, 100% of the column inside a 24px inset, capped at 1160x860) and
+    // the no-filter-over-a-scroller contract are read from ui/Peek.css
+    // text, not pixels — three guards, each earning its place.
+    expect(peekCss).toMatch(/\.moki-peek-card\s*\{[^}]*width:\s*100%/)
+    expect(peekCss).toMatch(/\.moki-peek-card\s*\{[^}]*height:\s*100%/)
+    expect(peekCss).toMatch(/\.moki-peek-card\s*\{[^}]*max-width:\s*1160px/)
+    expect(peekCss).toMatch(/\.moki-peek-card\s*\{[^}]*max-height:\s*860px/)
+    const peekRules = peekCss.replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(peekRules).not.toMatch(/backdrop-filter|filter\s*:|translateZ|@media\s*\(max-width/)
+    expect(`${feedCss}\n${dayCss}`).not.toMatch(/\.moki-(feed-)?peek-(backdrop|card)\b/)
   })
 
   it('passes stretched card height down to the cover (card → hit → cover)', () => {
@@ -467,6 +495,7 @@ describe('FeedLens', () => {
     // Scroll-into-view has to clear the same 12 + 36 + 12 the content does,
     // or a capture of a below-fold row photographs it touching the bar.
     expect(feedCss).toMatch(/\.moki-feed-scroll\s*\{[^}]*scroll-padding-top:\s*60px/)
+    expect(feedCss).toMatch(/\.moki-feed-content\s*\{[^}]*max-width:\s*1080px/)
   })
 
   it('fetches extra feed pages on load when the capture knob asks for them', async () => {
@@ -488,6 +517,61 @@ describe('FeedLens', () => {
     // mount, so a capture pins the surface without scripting a click.
     const dialog = await screen.findByRole('dialog', { name: 'Feed status: 1 unreachable' })
     expect(within(dialog).getByText(/work@example.com/)).toBeDefined()
+  })
+
+  it('opens the peek at rest when the capture knob names a thread', async () => {
+    window.history.replaceState({}, '', '/?mokiFeedPeek=t1')
+    mockBridge([thread('t1', { unread: true })])
+    renderFeed()
+
+    // The knob opens exactly like a card click once the id resolves.
+    const dialog = await screen.findByRole('dialog', { name: /Thread preview/ })
+    await waitFor(() => {
+      expect(within(dialog).getByTestId('thread-subject').textContent).toContain('Subject t1')
+    })
+
+    // Closing stays closed — the knob fires once, never reopens.
+    fireEvent.click(screen.getByRole('button', { name: 'Close preview' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('a user-opened peek spends the capture knob so a later page never pops one', async () => {
+    // The knob names an id on a later page: the user opens and closes
+    // their own peek before that page lands, and the arrival must not pop
+    // an unprompted peek over the grid.
+    window.history.replaceState({}, '', '/?mokiFeedPeek=t2')
+    mockPagedBridge([[thread('t1')], [thread('t2', { unread: true })]])
+    renderFeed()
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: /Sender t1/ }))
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: 'Close preview' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    // The later page lands (Unread still matches the knob's id) — no peek.
+    fireEvent.click(screen.getByRole('radio', { name: 'Unread' }))
+    expect(await screen.findByText('Subject t2')).toBeDefined()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('warns and stays shut for an unknown capture peek id, never a blank pane', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      window.history.replaceState({}, '', '/?mokiFeedPeek=nope')
+      mockBridge([thread('t1')])
+      renderFeed()
+
+      expect(await screen.findByText('Subject t1')).toBeDefined()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      await waitFor(() => {
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('mokiFeedPeek'))
+      })
+      // Still no peek after the warning settled — the grid stands alone.
+      expect(screen.queryByRole('dialog')).toBeNull()
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('shows email images over the gradient when the body carries one', async () => {

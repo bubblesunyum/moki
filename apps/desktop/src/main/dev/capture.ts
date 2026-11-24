@@ -12,6 +12,7 @@ export interface CaptureSelection {
   inspector: string | undefined
   range: string | undefined
   peek: string | undefined
+  feedPeek: string | undefined
   scrollTo: string | undefined
   feedPages: string | undefined
   feedStatus: string | undefined
@@ -46,6 +47,10 @@ function trimToUndefined(value: string | undefined): string | undefined {
  * MOKI_FEED_STATUS=<address> fakes that account as unreachable and opens
  * the toolbar status popover at rest, so captures can pin its surface
  * without a click (the popover's own dismissal handlers stay live).
+ * MOKI_FEED_PEEK=<thread id> opens that feed thread in the peek overlay
+ * at rest, exactly like a card click, once the id resolves against the
+ * threads that have arrived (unknown ids warn and stay shut — never a
+ * blank pane).
  * Unset behaves exactly as today; unknown values fall back in the renderer
  * with a console warning, never a blank pane. */
 export function captureSelectionFromEnv(env: NodeJS.ProcessEnv = process.env): CaptureSelection {
@@ -60,6 +65,7 @@ export function captureSelectionFromEnv(env: NodeJS.ProcessEnv = process.env): C
     inspector: trimToUndefined(env['MOKI_INSPECTOR']),
     range: trimToUndefined(env['MOKI_DAY_RANGE']),
     peek: trimToUndefined(env['MOKI_DAY_PEEK']),
+    feedPeek: trimToUndefined(env['MOKI_FEED_PEEK']),
     scrollTo: trimToUndefined(env['MOKI_SCROLL_TO']),
     feedPages: trimToUndefined(env['MOKI_FEED_PAGES']),
     feedStatus: trimToUndefined(env['MOKI_FEED_STATUS'])
@@ -81,6 +87,7 @@ export function withCaptureSelection(url: string, selection: CaptureSelection): 
     selection.inspector === undefined &&
     selection.range === undefined &&
     selection.peek === undefined &&
+    selection.feedPeek === undefined &&
     selection.scrollTo === undefined &&
     selection.feedPages === undefined &&
     selection.feedStatus === undefined
@@ -98,6 +105,7 @@ export function withCaptureSelection(url: string, selection: CaptureSelection): 
     if (selection.inspector !== undefined) parsed.searchParams.set('mokiInspector', selection.inspector)
     if (selection.range !== undefined) parsed.searchParams.set('mokiRange', selection.range)
     if (selection.peek !== undefined) parsed.searchParams.set('mokiPeek', selection.peek)
+    if (selection.feedPeek !== undefined) parsed.searchParams.set('mokiFeedPeek', selection.feedPeek)
     if (selection.scrollTo !== undefined) parsed.searchParams.set('mokiScrollTo', selection.scrollTo)
     if (selection.feedPages !== undefined) parsed.searchParams.set('mokiFeedPages', selection.feedPages)
     if (selection.feedStatus !== undefined) parsed.searchParams.set('mokiFeedStatus', selection.feedStatus)
@@ -121,6 +129,7 @@ export function captureSelectionQuery(selection: CaptureSelection): Record<strin
   if (selection.inspector !== undefined) query['mokiInspector'] = selection.inspector
   if (selection.range !== undefined) query['mokiRange'] = selection.range
   if (selection.peek !== undefined) query['mokiPeek'] = selection.peek
+  if (selection.feedPeek !== undefined) query['mokiFeedPeek'] = selection.feedPeek
   if (selection.scrollTo !== undefined) query['mokiScrollTo'] = selection.scrollTo
   if (selection.feedPages !== undefined) query['mokiFeedPages'] = selection.feedPages
   if (selection.feedStatus !== undefined) query['mokiFeedStatus'] = selection.feedStatus

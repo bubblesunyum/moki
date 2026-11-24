@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { initialPeekUrl, WebViewWidget } from './WebViewWidget'
 import { WebPeek } from './WebPeek'
-import { SHELL_CONTENT_CLASS } from '../../../shell/Shell'
+import { SHELL_CONTENT_CLASS } from '../../../ui'
 import { hostOf, isSecureUrl, normalizeAddress, WEBVIEW_HOME_DEFAULT } from './webviewShared'
 
 function emit(el: Element, type: string, url: string, extra?: Record<string, unknown>): void {
@@ -70,6 +70,20 @@ describe('initialPeekUrl', () => {
 })
 
 describe('WebPeek', () => {
+  it('dismisses through the shared Peek with one Esc path and one backdrop path', () => {
+    // Behaviour, not source text: Esc and a backdrop press each dismiss
+    // exactly once — the ⌘O listener here must never double as Esc.
+    const onEsc = vi.fn()
+    render(<WebPeek url="https://example.com/a" onClose={onEsc} onExpand={() => {}} />)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onEsc).toHaveBeenCalledTimes(1)
+    cleanup()
+    const onBackdrop = vi.fn()
+    render(<WebPeek url="https://example.com/a" onClose={onBackdrop} onExpand={() => {}} />)
+    fireEvent.mouseDown(screen.getByTestId('web-peek').parentElement as HTMLElement)
+    expect(onBackdrop).toHaveBeenCalledTimes(1)
+  })
+
   it('renders the dialog with the host and a sandboxed frame', () => {
     render(<WebPeek url="https://accounts.example.com/o/auth" onClose={() => {}} onExpand={() => {}} />)
     expect(screen.getByTestId('web-peek')).toBeDefined()
@@ -144,10 +158,12 @@ describe('WebViewWidget peek', () => {
     setMockBridge()
     render(<WebViewWidget />)
     firePopup('https://example.com/auth')
+    /* The testid rides the card now — the dim surround is its parent. */
+    const backdrop = (): HTMLElement => screen.getByTestId('web-peek').parentElement as HTMLElement
     /* Right button on the dim surround is not a dismiss. */
-    fireEvent.mouseDown(screen.getByTestId('web-peek'), { button: 2 })
+    fireEvent.mouseDown(backdrop(), { button: 2 })
     expect(screen.queryByTestId('web-peek')).not.toBeNull()
-    fireEvent.mouseDown(screen.getByTestId('web-peek'))
+    fireEvent.mouseDown(backdrop())
     expect(screen.queryByTestId('web-peek')).toBeNull()
 
     firePopup('https://example.com/auth')
@@ -156,6 +172,18 @@ describe('WebViewWidget peek', () => {
 
     firePopup('https://example.com/auth')
     fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('web-peek')).toBeNull()
+  })
+
+  it('a press inside the card is not a backdrop dismiss', () => {
+    setMockBridge()
+    render(<WebViewWidget />)
+    firePopup('https://example.com/auth')
+    const dialog = screen.getByRole('dialog')
+    /* The target is the card, not the backdrop — stays open. */
+    fireEvent.mouseDown(dialog)
+    expect(screen.queryByTestId('web-peek')).not.toBeNull()
+    fireEvent.mouseDown(screen.getByTestId('web-peek').parentElement as HTMLElement)
     expect(screen.queryByTestId('web-peek')).toBeNull()
   })
 

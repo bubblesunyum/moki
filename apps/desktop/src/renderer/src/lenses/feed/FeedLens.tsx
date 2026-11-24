@@ -7,6 +7,7 @@ import {
   GlassPane,
   IconButton,
   InfiniteList,
+  Peek,
   QuietButton,
   QuietState,
   SegmentGroup,
@@ -49,16 +50,18 @@ function readCaptureFeedPages(): number {
   return pages
 }
 
-/* Capture override (dev only, via ?mokiFeedStatus=<address>): fakes that
- * account as unreachable and opens the status popover at rest, so a
- * capture can pin the popover's surface without scripting a click. The
- * popover's own dismissal paths stay live — the capture simply never
- * exercises them. */
-function readCaptureFeedStatus(): string | null {
+/* Capture readers (dev only, via ?mokiFeedStatus= / ?mokiFeedPeek= on the
+ * startup URL): the status knob fakes that account as unreachable and opens
+ * the toolbar popover at rest; the peek knob opens that thread in the
+ * overlay at rest, exactly like a card click, once the id resolves against
+ * the threads that have arrived — an unknown id warns and stays shut,
+ * never a blank pane. The numeric ?mokiFeedPages= reader is separate and keeps
+ * its own parsing/validation. */
+function readCaptureParam(name: string): string | null {
   try {
     // `|| null` (not `?? null`): an empty value must read as unset, or
-    // the knob would fake an account with no name.
-    return new URLSearchParams(window.location.search).get('mokiFeedStatus')?.trim() || null
+    // the knob would fake an account — or open a peek — with no id.
+    return new URLSearchParams(window.location.search).get(name)?.trim() || null
   } catch {
     return null
   }
@@ -446,8 +449,6 @@ function useToggleInspector(): () => void {
 export function FeedLens(): React.JSX.Element {
   const [tab, setTab] = useState<FeedTab>('all')
   const [peek, setPeek] = useState<ThreadSelection | null>(null)
-  /* The card that opened the peek: focus returns here when it closes. */
-  const openerRef = useRef<HTMLElement | null>(null)
   const toggleInspector = useToggleInspector()
   const inbox = useInboxThreads('psymail/feed')
   const accountsQuery = useAccounts()
@@ -486,35 +487,45 @@ export function FeedLens(): React.JSX.Element {
     }
   }, [tab, visible.length, hasNextPage, isFetchingNextPage, inbox.isError, fetchNextPage])
 
-  /* Esc closes the peek overlay and returns to the grid. Closing (by any
-   * path) restores focus to the card that opened it. */
-  useEffect(() => {
-    if (peek == null) {
-      if (openerRef.current != null) {
-        openerRef.current.focus()
-        openerRef.current = null
-      }
-      return
-    }
-    function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape') setPeek(null)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [peek])
-
+  /* The shared Peek owns Esc dismiss and focus restore, so no hand-rolled
+   * Esc listener lives here. open() records the opener synchronously — the
+   * board goes inert in the same commit, which blurs the focused card
+   * before the peek mounts — and spends the capture knob, so a later page
+   * never pops a peek the user already dismissed. */
+  const openerRef = useRef<HTMLElement | null>(null)
+  const peekCloseRef = useRef<HTMLButtonElement | null>(null)
+  const [capturePeekId] = useState(() => readCaptureParam('mokiFeedPeek'))
+  const capturePeekDone = useRef(false)
   const open = (thread: ThreadSummary): void => {
     if (document.activeElement instanceof HTMLElement) openerRef.current = document.activeElement
+    capturePeekDone.current = true
     setPeek({ account: thread.account, id: thread.id })
   }
+
+  /* The capture knob opens the peek at rest once its id resolves against
+   * the threads that have arrived (extra ?mokiFeedPages= pages compose —
+   * a later page can still deliver the match). Unknown ids warn once the
+   * listing settles — parked or errored — and stay shut; firing exactly
+   * once keeps a dismissed peek closed instead of reopening it. */
+  useEffect(() => {
+    if (capturePeekId == null || capturePeekDone.current || peek != null) return
+    const match = inbox.threads.find((thread) => thread.id === capturePeekId)
+    if (match !== undefined) {
+      capturePeekDone.current = true
+      setPeek({ account: match.account, id: match.id })
+      return
+    }
+    if (!inbox.isPending && !inbox.isFetchingNextPage && (!hasNextPage || inbox.isError)) {
+      capturePeekDone.current = true
+      console.warn(`[capture] ignoring mokiFeedPeek="${capturePeekId}" — unknown thread id`)
+    }
+  }, [capturePeekId, peek, inbox.threads, inbox.isPending, inbox.isFetchingNextPage, inbox.isError, hasNextPage])
 
   const retryAll = (): void => {
     void inbox.refetch()
     void accountsQuery.refetch()
   }
-  const [captureStatusAddress] = useState(readCaptureFeedStatus)
+  const [captureStatusAddress] = useState(() => readCaptureParam('mokiFeedStatus'))
   const status = statusNote(
     captureStatusAddress == null
       ? inbox.unreachable
@@ -741,22 +752,20 @@ export function FeedLens(): React.JSX.Element {
         <div className="moki-feed-content">{body}</div>
       </div>
       {peek == null ? null : (
-        <div className="moki-feed-peek-backdrop" data-testid="feed-peek-backdrop" onClick={() => setPeek(null)}>
-          <GlassPane
-            className="moki-feed-peek"
-            role="dialog"
-            aria-modal="true"
-            aria-label={peekThread === undefined ? 'Thread preview' : `Thread preview: ${titleOf(peekThread)}`}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="moki-feed-peek-bar">
-              <IconButton icon="x" label="Close preview" onClick={() => setPeek(null)} autoFocus />
-            </div>
-            <div className="moki-feed-peek-thread">
-              <ThreadPane selection={peek} anchor="top" />
-            </div>
-          </GlassPane>
-        </div>
+        <Peek
+          label={peekThread === undefined ? 'Thread preview' : `Thread preview: ${titleOf(peekThread)}`}
+          onDismiss={() => setPeek(null)}
+          returnFocusRef={openerRef}
+          initialFocusRef={peekCloseRef}
+          data-testid="feed-peek"
+        >
+          <div className="moki-feed-peek-bar">
+            <IconButton ref={peekCloseRef} icon="x" label="Close preview" onClick={() => setPeek(null)} />
+          </div>
+          <div className="moki-feed-peek-thread">
+            <ThreadPane selection={peek} anchor="top" />
+          </div>
+        </Peek>
       )}
     </div>
   )

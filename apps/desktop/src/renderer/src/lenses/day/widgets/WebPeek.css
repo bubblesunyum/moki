@@ -1,0 +1,42 @@
+/* WebPeek's own head/body inside the shared Peek card: the nav pill, the
+ * host label and the frame. Geometry, backdrop, dialog semantics and
+ * dismissal live in ui/Peek.css — this file carries no backdrop, no card
+ * sizing and no filter, so nothing here can interpose one between the
+ * backdrop and the guest. All color from ui/tokens.css. */
+
+.moki-peek-head {
+  display: flex;
+  align-items: center;
+  gap: var(--moki-space-8);
+  min-height: 28px;
+  padding: var(--moki-space-8) var(--moki-space-12);
+  border-bottom: 1px solid var(--moki-divider-line);
+}
+
+.moki-peek-nav,
+.moki-peek-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--moki-space-4);
+  flex: none;
+}
+
+.moki-peek-host {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--moki-space-4);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moki-peek-frame {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  background: var(--moki-quiet-fill);
+}

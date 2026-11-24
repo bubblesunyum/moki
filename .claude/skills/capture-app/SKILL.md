@@ -45,6 +45,12 @@ All compose; unknown values warn and keep the defaults.
 - `MOKI_FEED_STATUS=<address>` — fake that account as unreachable and open
   the toolbar status popover at rest, so a capture can pin the popover's
   surface without scripting a click (e.g. `MOKI_FEED_STATUS=work@example.com`).
+- `MOKI_DAY_PEEK=<https url>` — open the Day web tile's Peek on that URL at
+  rest, so a capture can pin the shared peek surface (unknown or unsafe
+  values stay shut — a peek must never load them).
+- `MOKI_FEED_PEEK=<thread id>` — open that feed thread in the same shared
+  peek overlay at rest, exactly like a card click (composes with
+  `MOKI_LENS=feed`; unknown ids warn and stay shut, never a blank pane).
 - `MOKI_FIXTURES=1` — canned mail and accounts, no network, no sign-in, no
   macOS consent prompt. Drop it to see real Gmail.
 - `MOKI_VISIBLE=1` — watch a capture on screen instead of hidden; overrides

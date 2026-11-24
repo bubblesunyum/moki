@@ -48,6 +48,9 @@
   --moki-popover-blur: 30px;
   --moki-popover-shadow: 0 32px 80px #0000008c;
 
+  /* Peek scrim: the shared overlay dim over the board. */
+  --moki-scrim: rgba(0, 0, 0, 0.45);
+
   /* Quiet fill: white at 6% — bubbles, inputs, chips */
   --moki-quiet-fill: rgba(255, 255, 255, 0.06);
 

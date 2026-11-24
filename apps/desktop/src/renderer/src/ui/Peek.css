@@ -1,0 +1,75 @@
+/* Peek: the one content-column surface for the feed thread preview and
+ * the Web Peek — identical geometry in every lens (scoped to
+ * .moki-shell-content, so the sidebar and inspector stay visible and
+ * interactive). No width media query: the card is the full column inside a
+ * 24px inset, capped at 1160x860, so narrow columns simply shrink it.
+ *
+ * The card is an elevated OPAQUE surface (the glass gradient composited
+ * over the ground colour) with NO backdrop-filter — and no filter anywhere
+ * between the backdrop and the scroller/guest inside. A filtered ancestor
+ * of a scroller or <webview> is the combination Chromium drops for a frame
+ * on scroll (mok-gzm), and the earlier layer pin (translateZ(0)) is not
+ * needed on an opaque card: there is no live blur left to keep resident,
+ * so no dead pin rule stays behind.
+ *
+ * Entrance is opacity/transform only (never a filter), silenced under
+ * prefers-reduced-motion. All color from ui/tokens.css. */
+
+.moki-peek-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--moki-space-24);
+  box-sizing: border-box;
+  background: var(--moki-scrim);
+  animation: moki-peek-fade 150ms ease-out;
+}
+
+.moki-peek-card {
+  width: 100%;
+  height: 100%;
+  max-width: 1160px;
+  max-height: 860px;
+  /* Border-box: the cap is the card's outer size, so the 1px edge cannot
+   * push the peek 2px past the 1160x860 it promises. */
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--moki-glass-fill) var(--moki-color-ground);
+  border: var(--moki-glass-edge);
+  border-radius: var(--moki-radius-card);
+  box-shadow: var(--moki-popover-shadow);
+  outline: none;
+  animation: moki-peek-in 160ms ease-out;
+}
+
+@keyframes moki-peek-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes moki-peek-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moki-peek-backdrop,
+  .moki-peek-card {
+    animation: none;
+  }
+}

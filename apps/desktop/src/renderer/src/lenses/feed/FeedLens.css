@@ -10,8 +10,9 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  /* Containing block for the floating toolbar. The peek backdrop is fixed
-   * to the viewport on its own; `relative` here does not reparent it. */
+  /* Containing block for the floating toolbar (position: absolute below).
+   * The peek portals into .moki-shell-content on its own (ui/Peek), so
+   * `relative` here never reparents it. */
   position: relative;
   display: flex;
   flex-direction: column;
@@ -415,40 +416,14 @@
   gap: 6px;
 }
 
-/* Peek: the read-only thread floats over the grid in glass, near-full-bleed
- * so a newsletter reads like the page it is. The thread inside is
- * top-anchored (ThreadPane anchor="top") so a single message starts at its
- * first line instead of pinning to the bottom. */
-.moki-feed-peek-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  box-sizing: border-box;
-  background: rgba(0, 0, 0, 0.45);
-  /* Pinned to its own compositing layer: a translucent fixed overlay over
-   * scrolling content is the one combination Chromium will occasionally
-   * drop for a frame — the dim "flickering in and out" while the peek
-   * scrolls (mok-gzm). translateZ(0) keeps the layer resident. */
-  transform: translateZ(0);
-}
-
-.moki-feed-peek {
-  width: min(1160px, 100%);
-  height: min(860px, 100%);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  /* Layer-pinned like the backdrop: a near-full-bleed blur whose backdrop
-   * keeps repainting (grid images decoding, sections mounting) can drop
-   * its filter for a frame in Electron — pinning keeps the blur resident
-   * (mok-gzm). */
-  transform: translateZ(0);
-}
-
+/* Peek: the read-only thread floats in the shared Peek surface (ui/Peek)
+ * — geometry, backdrop and dismissal live there, identical in every lens.
+ * What stays here is the feed's own head/body: the close bar and the
+ * top-anchored thread (ThreadPane anchor="top", so a single message starts
+ * at its first line instead of pinning to the bottom). The scroller sits
+ * in a plain unfiltered subtree: no filter or backdrop-filter may ever
+ * interpose between the backdrop and [data-testid="thread-scroll"]
+ * (mok-gzm). */
 .moki-feed-peek-bar {
   flex: none;
   display: flex;
@@ -494,14 +469,5 @@
 
   .moki-feed-cover--spotlight {
     min-height: 300px;
-  }
-
-  .moki-feed-peek-backdrop {
-    padding: 16px;
-  }
-
-  .moki-feed-peek {
-    width: 100%;
-    height: 100%;
   }
 }
