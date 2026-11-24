@@ -1,7 +1,8 @@
 import { GlassPane, QuietState, type FigmaIconName } from '../../ui'
 import { useState } from 'react'
+import { useScreenSelection } from '../../shell/screenHistory'
 import { useInboxThreads } from '../mail/hooks/useInboxThreads'
-import { useSelectedThread } from '../mail/hooks/useSelectedThread'
+import { sameThreadSelection, useSelectedThread } from '../mail/hooks/useSelectedThread'
 import { MessagesToolbar, type MessageSource } from './MessagesToolbar'
 import { ThreadList } from '../mail/ThreadList'
 // Boundary: the thread pane is owned by the mok-ayu.4 worker (thread/**).
@@ -57,13 +58,22 @@ export function MessagesLens(): React.JSX.Element {
     source === 'email' ? inbox.threads : undefined,
     threadPreference
   )
+  /* The window chrome's Back/Forward walk the threads this user opened. The
+   * first automatic pick is the base step (no Back before it); only a row
+   * click records a new step. */
+  const { select: selectFromUser } = useScreenSelection(
+    'messages',
+    selection,
+    select,
+    sameThreadSelection
+  )
 
   return (
     <div className="moki-inbox-lens">
       <GlassPane className="moki-inbox-list" data-testid="messages-list-pane">
         <MessagesToolbar source={source} onChange={setSource} />
         {source === 'email' ? (
-          <ThreadList query={inbox} selection={selection} onSelect={select} />
+          <ThreadList query={inbox} selection={selection} onSelect={selectFromUser} />
         ) : (
           <QuietState
             icon={COMING_SOON_ICON[source]}

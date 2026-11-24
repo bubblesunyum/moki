@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { DocItem, DocSource } from '../../../../../../../packages/protocol/src/index'
 import { ContextMenu, GlassPane, Icon, QuietButton, QuietState, Text } from '../../ui'
@@ -9,6 +9,7 @@ import { DOC_SOURCES, DOC_SOURCE_LABEL, isPreviewable } from './fixtures'
 import { DocMark, SourceMark } from './DocMark'
 import { useDocsRecents, type DocsRecents } from './useDocsRecents'
 import { callBridge, getBridge } from '../../rpc/bridge'
+import { useScreenSelection } from '../../shell/screenHistory'
 import {
   clearPendingOpen,
   DOCS_LAST_DOC_KEY,
@@ -193,6 +194,12 @@ function initialOpen(): DocsTab | null {
 const NAV_ORDER: DocsTab[] = ['all', 'notion', 'craft', 'drive']
 
 const DOC_TAB_LABEL: Record<DocsTab, string> = { all: 'All', ...DOC_SOURCE_LABEL }
+
+/* A pick is one back/forward step: reopening the same doc (or a refetch
+ * handing back a fresh row object for it) must never add a duplicate. */
+function sameDoc(a: DocItem | null, b: DocItem | null): boolean {
+  return a?.id === b?.id
+}
 
 /* Recency across sources: newest first, an unparseable stamp reading as
  * the oldest. Stable, so equal stamps keep their source order. */
@@ -489,6 +496,13 @@ export function DocsLens(): React.JSX.Element {
    * auto-select: once a pick exists, a cleared pick stays empty instead
    * of silently reassigning to another doc. */
   const [hasPicked, setHasPicked] = useState(false)
+  /* Window-chrome history for Docs: picks are browser-like page steps across
+   * the preview (Back returns to the previous doc). The base step is the doc
+   * the lens opens on; only a row/tile pick records a new one. */
+  const restoreDoc = useCallback((entry: DocItem | null) => {
+    setPicked(entry)
+    setHasPicked(true)
+  }, [])
   const footerRef = useRef<HTMLDivElement | null>(null)
   /* Navbar button elements by tab: the popover anchors its left edge to
    * the opened button's, and closing the popover returns focus here. */
@@ -630,22 +644,6 @@ export function DocsLens(): React.JSX.Element {
       ? null
       : (sections.find(({ source }) => source === open)?.query ?? null)
 
-  /* A picked row that vanishes (refetch dropping it) clears the selection —
-   * the preview goes empty rather than swapping unprompted. The synthetic
-   * Craft home pick is exempt: it never appears in `all`. A signed-out
-   * source is exempt too: signing out clears its rows but must not move
-   * the preview. Pinned docs (either flavor) are exempt as well: a pin
-   * stays openable from its snapshot until unpinned. */
-  useEffect(() => {
-    if (picked === null || picked.id === CRAFT_HOME_DOC.id) return
-    if (all.some((doc) => doc.id === picked.id)) return
-    if (sidebarPins.some((pin) => pin.id === picked.id)) return
-    if (topPins.some((pin) => pin.id === picked.id)) return
-    const section = sections.find(({ source }) => source === picked.source)
-    if (section !== undefined && section.query.status === 'signed-out') return
-    setPicked(null)
-  }, [all, picked, sections, sidebarPins, topPins])
-
   const selected: DocItem | null = useMemo(() => {
     if (picked !== null) return picked
     if (hasPicked) return null
@@ -666,6 +664,41 @@ export function DocsLens(): React.JSX.Element {
   }, [previewable, picked, preference, storedId, hasPicked])
 
   const selectedId = selected?.id ?? null
+
+  /* Window-chrome history for Docs: picks are browser-like page steps across
+   * the preview (Back returns to the previous doc). The base is the doc the
+   * merged list settles on — wait for every source before recording it, or
+   * a later-arriving list could move the preview after the base froze. */
+  const settled = sections.every(({ query }) => query.status !== 'loading')
+  const { select: selectDoc, replace: replaceDoc } = useScreenSelection<DocItem | null>(
+    'docs',
+    selected,
+    restoreDoc,
+    sameDoc,
+    { ready: settled }
+  )
+
+  /* A picked row that vanishes (refetch dropping it) clears the selection —
+   * the preview goes empty rather than swapping unprompted. The synthetic
+   * Craft home pick is exempt: it never appears in `all`. A signed-out
+   * source is exempt too: signing out clears its rows but must not move
+   * the preview. Pinned docs (either flavor) are exempt as well: a pin
+   * stays openable from its snapshot until unpinned. */
+  useEffect(() => {
+    if (picked === null || picked.id === CRAFT_HOME_DOC.id) return
+    if (all.some((doc) => doc.id === picked.id)) return
+    if (sidebarPins.some((pin) => pin.id === picked.id)) return
+    if (topPins.some((pin) => pin.id === picked.id)) return
+    /* A retained history entry restores before the lists finish loading; it
+     * has not vanished merely because its source has not arrived yet. */
+    if (!settled) return
+    const section = sections.find(({ source }) => source === picked.source)
+    if (section !== undefined && section.query.status === 'signed-out') return
+    setPicked(null)
+    /* Keep the history slot honest: Forward must not resurrect a doc its
+     * source no longer lists. */
+    replaceDoc(null)
+  }, [all, picked, sections, sidebarPins, topPins, settled, replaceDoc])
 
   /* The lens tells the sidebar which doc the preview shows, so sidebar
    * pins light the open doc (mok-29k). */
@@ -691,8 +724,10 @@ export function DocsLens(): React.JSX.Element {
       setOpen(null)
       return
     }
-    setPicked(doc)
-    setHasPicked(true)
+    /* `selectDoc` seeds what the preview was showing (if the base has not
+     * recorded yet) and pushes the pick, restoring it through restoreDoc —
+     * the picked object and the history entry never drift apart. */
+    selectDoc(doc)
     setOpen(null)
     try {
       window.localStorage.setItem(DOCS_LAST_DOC_KEY, doc.id)

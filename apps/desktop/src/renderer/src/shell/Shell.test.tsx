@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type {
+  AccountsListResult,
+  MailListThreadsResult,
+  ThreadDetail,
+  ThreadSummary
+} from '../../../../../../packages/protocol/src/index'
 import { LENSES } from '../lenses/registry'
 import { RpcProvider } from '../rpc'
 import { Shell } from './Shell'
@@ -28,6 +34,84 @@ function renderShell(): void {
 
 function lensNav(): HTMLElement {
   return screen.getByRole('navigation', { name: 'Lenses' })
+}
+
+function mailThread(id: string, hour: number): ThreadSummary {
+  return {
+    id,
+    account: 'bubbles@example.com',
+    from: { name: `Sender ${id}`, address: `${id}@example.com` },
+    subject: `Subject ${id}`,
+    snippet: `Snippet ${id}`,
+    date: new Date(2026, 10, 20, hour).toISOString(),
+    unread: false,
+    messageCount: 1,
+    pinned: false,
+    labelIds: ['INBOX']
+  }
+}
+
+function mailDetail(summary: ThreadSummary): ThreadDetail {
+  return {
+    id: summary.id,
+    account: summary.account,
+    subject: summary.subject,
+    messages: [
+      {
+        id: `m-${summary.id}`,
+        from: summary.from,
+        to: [],
+        cc: [],
+        date: summary.date,
+        text: summary.snippet,
+        isFromMe: false
+      }
+    ]
+  }
+}
+
+/* The real inbox shape the Messages lens asks for: enough for the two-pane
+ * view to open, select and re-fetch threads while the chrome drives history. */
+function mockMailBridge(threads: ThreadSummary[]): void {
+  const details = new Map(threads.map((thread) => [`${thread.account}/${thread.id}`, mailDetail(thread)]))
+  Object.defineProperty(window, 'moki', {
+    value: {
+      call: (method: string, params?: { account?: string; id?: string }) => {
+        if (method === 'accounts.list') {
+          const result: AccountsListResult = {
+            accounts: [{ address: 'bubbles@example.com', name: 'Bubbles', status: 'ok' }],
+            psymailImport: 'done'
+          }
+          return Promise.resolve(result)
+        }
+        if (method === 'mail.listThreads') {
+          const result: MailListThreadsResult = { threads, unreachable: [], authExpired: [] }
+          return Promise.resolve(result)
+        }
+        if (method === 'mail.getThread') {
+          return Promise.resolve(
+            details.get(`${params?.account}/${params?.id}`) ?? {
+              id: 'x',
+              account: 'y',
+              subject: '',
+              messages: []
+            }
+          )
+        }
+        return Promise.resolve({ ok: true })
+      },
+      on: () => () => {},
+      openExternal: () => {}
+    },
+    configurable: true
+  })
+}
+
+async function expectThreadPane(subject: string): Promise<void> {
+  const pane = screen.getByTestId('messages-thread-pane')
+  await waitFor(() => {
+    expect(within(pane).getByTestId('thread-subject').textContent).toContain(subject)
+  })
 }
 
 beforeEach(() => {
@@ -124,6 +208,46 @@ describe('Shell', () => {
       expect(button.getAttribute('aria-disabled')).toBe('true')
       expect(button.disabled).toBe(true)
     }
+  })
+
+  it('walks the active lens history without ever switching lenses', async () => {
+    mockMailBridge([mailThread('t1', 12), mailThread('t2', 11)])
+    renderShell()
+
+    // The newest thread opens the pane; clicking t2 records a step.
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: /Sender t2/ }))
+    await expectThreadPane('Subject t2')
+
+    const back = (): HTMLButtonElement =>
+      screen.getByRole('button', { name: 'Back' }) as HTMLButtonElement
+    const forward = (): HTMLButtonElement =>
+      screen.getByRole('button', { name: 'Forward' }) as HTMLButtonElement
+    expect(back().disabled).toBe(false)
+    expect(forward().disabled).toBe(true)
+
+    fireEvent.click(back())
+    await expectThreadPane('Subject t1')
+    expect(forward().disabled).toBe(false)
+
+    fireEvent.click(forward())
+    await expectThreadPane('Subject t2')
+
+    // Another screen has its own (empty) stack; switching there disables the
+    // buttons but never happens because of Back itself.
+    fireEvent.click(within(lensNav()).getByRole('button', { name: 'Tasks' }))
+    expect(back().disabled).toBe(true)
+    expect(forward().disabled).toBe(true)
+
+    // Return to Messages: its stack is exactly where it was, and Back walks
+    // it while staying on Messages.
+    fireEvent.click(within(lensNav()).getByRole('button', { name: 'Messages' }))
+    expect(back().disabled).toBe(false)
+    fireEvent.click(back())
+    await expectThreadPane('Subject t1')
+    expect(
+      within(lensNav()).getByRole('button', { name: 'Messages' }).getAttribute('aria-current')
+    ).toBe('page')
   })
 
   it('persists toggle state to localStorage', () => {

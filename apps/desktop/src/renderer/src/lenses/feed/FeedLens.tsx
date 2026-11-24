@@ -14,6 +14,7 @@ import {
   Text,
   type SegmentOption
 } from '../../ui'
+import { useOverlayNavigation } from '../../shell/screenHistory'
 import { useShell } from '../../shell/ShellProvider'
 import { useAccounts } from '../mail/hooks/useAccounts'
 import { useInboxThreads } from '../mail/hooks/useInboxThreads'
@@ -449,6 +450,15 @@ function useToggleInspector(): () => void {
 export function FeedLens(): React.JSX.Element {
   const [tab, setTab] = useState<FeedTab>('all')
   const [peek, setPeek] = useState<ThreadSelection | null>(null)
+  /* The thread preview is a surface over the grid, so while it is open the
+   * window chrome's Back dismisses it instead of walking a feed history the
+   * grid does not have. Forward has nowhere to go — the preview is not a
+   * browser. */
+  useOverlayNavigation(
+    peek === null
+      ? null
+      : { canGoBack: true, canGoForward: false, goBack: () => setPeek(null) }
+  )
   const toggleInspector = useToggleInspector()
   const inbox = useInboxThreads('psymail/feed')
   const accountsQuery = useAccounts()

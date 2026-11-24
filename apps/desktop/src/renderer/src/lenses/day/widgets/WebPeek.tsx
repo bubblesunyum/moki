@@ -1,5 +1,6 @@
 import { createElement, useEffect, useRef, useState } from 'react'
 import { getBridge } from '../../../rpc/bridge'
+import { useOverlayNavigation } from '../../../shell/screenHistory'
 import { Icon, IconButton, Peek, Text } from '../../../ui'
 import { useSandboxedWebview } from './useWebviewGuest'
 import { hostOf, isSecureUrl, WEBVIEW_GUEST_ATTRS } from './webviewShared'
@@ -27,11 +28,25 @@ export function WebPeek({ url, onClose, onExpand }: WebPeekProps): React.JSX.Ele
    * title bar and Expand track where the flow actually landed. Popups from
    * inside the peek route through main back to the tile, which swaps the
    * peek content — no peek-in-peek. */
-  const { setView, go } = useSandboxedWebview({
+  const { setView, go, canGoBack, canGoForward } = useSandboxedWebview({
     onNavigate: (next) => {
       currentRef.current = next
       setCurrent(next)
     }
+  })
+
+  /* The window chrome's Back/Forward follow the peek while it is open, the
+   * way they follow the front-most surface in a browser: walk the guest's
+   * own history first, and at its base Back dismisses the peek (Forward has
+   * nowhere to go once the guest cannot move forward). */
+  useOverlayNavigation({
+    canGoBack: true,
+    canGoForward,
+    goBack: () => {
+      if (canGoBack) go('back')
+      else onClose()
+    },
+    goForward: () => go('forward')
   })
 
   /* Prop callbacks ride refs so listeners never go stale or re-subscribe

@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { HistoryChrome } from '../../../shell/testHistoryChrome'
 import { initialPeekUrl, WebViewWidget } from './WebViewWidget'
 import { WebPeek } from './WebPeek'
 import { SHELL_CONTENT_CLASS } from '../../../ui'
@@ -69,7 +71,58 @@ describe('initialPeekUrl', () => {
   })
 })
 
+function PeekWithChrome(): React.JSX.Element {
+  const [open, setOpen] = useState(true)
+  return (
+    <>
+      <HistoryChrome screen="day" />
+      {open ? (
+        <WebPeek
+          url="https://example.com/start"
+          onClose={() => setOpen(false)}
+          onExpand={() => {}}
+        />
+      ) : null}
+    </>
+  )
+}
+
 describe('WebPeek', () => {
+  it('the window chrome walks the guest history and dismisses at its base', () => {
+    render(<PeekWithChrome />)
+    const frame = screen.getByTestId('web-peek-frame') as HTMLElement & {
+      canGoBack?: () => boolean
+      canGoForward?: () => boolean
+      goBack?: () => void
+      goForward?: () => void
+    }
+    const goBack = vi.fn()
+    const goForward = vi.fn()
+    frame.canGoBack = () => true
+    frame.canGoForward = () => true
+    frame.goBack = goBack
+    frame.goForward = goForward
+    fireEvent(frame, new Event('dom-ready'))
+
+    const back = screen.getByRole('button', { name: 'History back' }) as HTMLButtonElement
+    const forward = screen.getByRole('button', { name: 'History forward' }) as HTMLButtonElement
+    expect(back.disabled).toBe(false)
+    expect(forward.disabled).toBe(false)
+
+    // With guest history the chrome walks the page, never closing the peek.
+    fireEvent.click(back)
+    expect(goBack).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId('web-peek')).not.toBeNull()
+    fireEvent.click(forward)
+    expect(goForward).toHaveBeenCalledTimes(1)
+
+    // At the guest's base, Back dismisses the peek.
+    frame.canGoBack = () => false
+    fireEvent(frame, new Event('dom-ready'))
+    fireEvent.click(back)
+    expect(screen.queryByTestId('web-peek')).toBeNull()
+  })
+
   it('dismisses through the shared Peek with one Esc path and one backdrop path', () => {
     // Behaviour, not source text: Esc and a backdrop press each dismiss
     // exactly once — the ⌘O listener here must never double as Esc.

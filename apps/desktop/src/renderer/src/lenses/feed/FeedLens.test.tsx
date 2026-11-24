@@ -9,6 +9,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { RpcProvider } from '../../rpc/provider'
+import { HistoryChrome } from '../../shell/testHistoryChrome'
 import { ShellProvider } from '../../shell/ShellProvider'
 import { FeedLens } from './FeedLens'
 
@@ -157,6 +158,17 @@ function renderFeed(): void {
   render(
     <RpcProvider>
       <ShellProvider>
+        <FeedLens />
+      </ShellProvider>
+    </RpcProvider>
+  )
+}
+
+function renderFeedWithChrome(): void {
+  render(
+    <RpcProvider>
+      <ShellProvider>
+        <HistoryChrome screen="feed" />
         <FeedLens />
       </ShellProvider>
     </RpcProvider>
@@ -409,6 +421,25 @@ describe('FeedLens', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByText('Subject t1')).toBeDefined()
+  })
+
+  it('the window chrome dismisses the peek on Back and has nowhere forward', async () => {
+    mockBridge([thread('t1')])
+    renderFeedWithChrome()
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    const back = screen.getByRole('button', { name: 'History back' }) as HTMLButtonElement
+    const forward = screen.getByRole('button', { name: 'History forward' }) as HTMLButtonElement
+    expect(back.disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /Sender t1/ }))
+    expect(await screen.findByRole('dialog')).toBeDefined()
+    expect(back.disabled).toBe(false)
+    expect(forward.disabled).toBe(true)
+
+    fireEvent.click(back)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(back.disabled).toBe(true)
   })
 
   it('opens the peek top-anchored in the shared card', async () => {

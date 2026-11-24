@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { onBridge } from '../../../rpc/bridge'
 import { normalizeAddress } from './webviewShared'
 
@@ -8,6 +8,8 @@ export interface WebviewGuestElement extends HTMLElement {
   goBack?(): void
   goForward?(): void
   reload?(): void
+  canGoBack?(): boolean
+  canGoForward?(): boolean
   getWebContentsId?(): number
   executeJavaScript?(code: string, userGesture?: boolean): Promise<unknown>
 }
@@ -84,24 +86,48 @@ export function useWebviewContextMenu(onToggle: () => void, isOwnGuest: (id: unk
  * never drops them; both `did-navigate` and `did-navigate-in-page` are
  * followed (subframe-only in-page events are ignored), `dom-ready` feeds
  * the optional load-state event, and handlers receive validated http(s)
- * URLs only — unsafe schemes never reach the callers. */
+ * URLs only — unsafe schemes never reach the callers. The hook also tracks
+ * the guest's own Back/Forward availability after each navigation for chrome
+ * outside the guest (the window sidebar); callers that render their own pill
+ * ignore it, and the setters bail when the value is unchanged. */
 export function useSandboxedWebview(events: WebviewGuestEvents): {
   setView: (el: WebviewGuestElement | null) => void
   go: (where: 'back' | 'forward' | 'reload') => void
   isOwnGuest: (id: unknown) => boolean
   routeInPage: (url: string) => Promise<void>
+  canGoBack: boolean
+  canGoForward: boolean
 } {
   const viewRef = useRef<WebviewGuestElement | null>(null)
   const eventsRef = useRef(events)
+  const [canGoBack, setCanGoBack] = useState(false)
+  const [canGoForward, setCanGoForward] = useState(false)
   useEffect(() => {
     eventsRef.current = events
   })
 
+  /* Read the guest's history availability after every navigation/detach.
+   * Guarded like go(): no guest and jsdom both read as "nowhere to go". */
+  const syncHistory = useCallback((): void => {
+    const view = viewRef.current
+    let back = false
+    let forward = false
+    try {
+      back = view?.canGoBack?.() === true
+      forward = view?.canGoForward?.() === true
+    } catch {
+      /* No guest under test — both stay false. */
+    }
+    setCanGoBack((prev) => (prev === back ? prev : back))
+    setCanGoForward((prev) => (prev === forward ? prev : forward))
+  }, [])
+
   const onNavigate = useCallback((e: Event): void => {
     const url = (e as Event & { url?: unknown }).url
     if (typeof url !== 'string' || normalizeAddress(url) === null) return
+    syncHistory()
     eventsRef.current.onNavigate(url)
-  }, [])
+  }, [syncHistory])
 
   const onInPage = useCallback(
     (e: Event): void => {
@@ -120,8 +146,9 @@ export function useSandboxedWebview(events: WebviewGuestEvents): {
    * a loading overlay can lift. Optional, like the other events, so jsdom
    * (no guest) and consumers without it stay safe. */
   const onDomReady = useCallback((): void => {
+    syncHistory()
     eventsRef.current.onReady?.()
-  }, [])
+  }, [syncHistory])
 
   const setView = useCallback(
     (el: WebviewGuestElement | null) => {
@@ -140,8 +167,10 @@ export function useSandboxedWebview(events: WebviewGuestEvents): {
       el.addEventListener('did-navigate', onNavigate)
       el.addEventListener('did-navigate-in-page', onInPage)
       el.addEventListener('dom-ready', onDomReady)
+      /* A re-attached guest can already carry history. */
+      syncHistory()
     },
-    [onNavigate, onInPage, onDomReady]
+    [onNavigate, onInPage, onDomReady, syncHistory]
   )
 
   const go = useCallback((where: 'back' | 'forward' | 'reload'): void => {
@@ -191,5 +220,5 @@ export function useSandboxedWebview(events: WebviewGuestEvents): {
     }
   }, [])
 
-  return { setView, go, isOwnGuest, routeInPage }
+  return { setView, go, isOwnGuest, routeInPage, canGoBack, canGoForward }
 }

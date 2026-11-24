@@ -6,6 +6,16 @@ export interface ThreadSelection {
   id: string
 }
 
+/* Same thread by identity, not object reference: a refetch hands back a fresh
+ * ThreadSummary, and a navigation step must not duplicate for it. Null is the
+ * empty pane, equal only to another empty pane. */
+export function sameThreadSelection(
+  a: ThreadSelection | null,
+  b: ThreadSelection | null
+): boolean {
+  return a?.account === b?.account && a?.id === b?.id
+}
+
 /* List-owned selection: the thread pane renders ThreadPane with this
  * selection. The first thread is selected once the inbox arrives so the
  * 2-up view opens on a thread; afterwards the user owns the selection.

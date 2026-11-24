@@ -7,6 +7,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { RpcProvider } from '../../rpc/provider'
+import { HistoryChrome } from '../../shell/testHistoryChrome'
 import { BundleLens } from './BundleLens'
 import { CommerceLens } from '../commerce/CommerceLens'
 import { FeedLens } from '../feed/FeedLens'
@@ -236,6 +237,160 @@ describe('BundleLens', () => {
     )
   })
 
+  it('restarts the lens history on a filter change, never walking hidden threads', async () => {
+    mockBridge([thread('t1', true), thread('t2', false), thread('t3', false)])
+    render(
+      <RpcProvider>
+        <HistoryChrome screen="commerce" />
+        <BundleLens label="psymail/commerce" title="Commerce" lensId="commerce" />
+      </RpcProvider>
+    )
+    const pane = screen.getByTestId('commerce-thread-pane')
+    const back = (): HTMLButtonElement =>
+      screen.getByRole('button', { name: 'History back' }) as HTMLButtonElement
+    const forward = (): HTMLButtonElement =>
+      screen.getByRole('button', { name: 'History forward' }) as HTMLButtonElement
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: /Sender t2/ }))
+    await expectPaneSubject(pane, 'Subject t2')
+    fireEvent.click(screen.getByRole('button', { name: /Sender t3/ }))
+    await expectPaneSubject(pane, 'Subject t3')
+    expect(back().disabled).toBe(false)
+
+    // Unread hides t2 and t3: the frame restarts on t1, so no step walks
+    // into a thread the list is not showing.
+    fireEvent.click(screen.getByRole('radio', { name: 'Unread' }))
+    await expectPaneSubject(pane, 'Subject t1')
+    expect(back().disabled).toBe(true)
+    expect(forward().disabled).toBe(true)
+
+    // The frame starts clean again on All: a fresh pick has a working Back.
+    fireEvent.click(screen.getByRole('radio', { name: 'All' }))
+    await expectPaneSubject(pane, 'Subject t1')
+    expect(back().disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: /Sender t2/ }))
+    await expectPaneSubject(pane, 'Subject t2')
+    expect(back().disabled).toBe(false)
+    fireEvent.click(back())
+    await expectPaneSubject(pane, 'Subject t1')
+  })
+
+  it('a filter that empties the pane leaves no null step behind', async () => {
+    mockBridge([thread('t1', false), thread('t2', false)])
+    render(
+      <RpcProvider>
+        <HistoryChrome screen="commerce" />
+        <BundleLens label="psymail/commerce" title="Commerce" lensId="commerce" />
+      </RpcProvider>
+    )
+    const pane = screen.getByTestId('commerce-thread-pane')
+    const back = (): HTMLButtonElement =>
+      screen.getByRole('button', { name: 'History back' }) as HTMLButtonElement
+    const forward = (): HTMLButtonElement =>
+      screen.getByRole('button', { name: 'History forward' }) as HTMLButtonElement
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: /Sender t2/ }))
+    await expectPaneSubject(pane, 'Subject t2')
+
+    // All-read mail under Unread: the pane empties and its step goes with it.
+    fireEvent.click(screen.getByRole('radio', { name: 'Unread' }))
+    expect(await screen.findByText('Commerce is clear')).toBeDefined()
+    expect(screen.getByTestId('thread-empty')).toBeDefined()
+    expect(back().disabled).toBe(true)
+    expect(forward().disabled).toBe(true)
+
+    // Returning to All auto-selects the first thread; no null step survives
+    // to clear the pane again.
+    fireEvent.click(screen.getByRole('radio', { name: 'All' }))
+    await expectPaneSubject(pane, 'Subject t1')
+    expect(back().disabled).toBe(true)
+    expect(forward().disabled).toBe(true)
+  })
+
+  it('waits for a filtered page instead of recording an empty step', async () => {
+    // Unread needs page 2; the re-anchor must not clear the pane while that
+    // page is in flight, or the empty step would survive under t2.
+    mockPagedBridge([[thread('t1', false)], [thread('t2', true), thread('t3', true)]])
+    render(
+      <RpcProvider>
+        <HistoryChrome screen="commerce" />
+        <BundleLens label="psymail/commerce" title="Commerce" lensId="commerce" />
+      </RpcProvider>
+    )
+    const pane = screen.getByTestId('commerce-thread-pane')
+    const back = (): HTMLButtonElement =>
+      screen.getByRole('button', { name: 'History back' }) as HTMLButtonElement
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    fireEvent.click(screen.getByRole('radio', { name: 'Unread' }))
+    expect(await screen.findByText('Subject t2')).toBeDefined()
+    await expectPaneSubject(pane, 'Subject t2')
+    expect(back().disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /Sender t3/ }))
+    await expectPaneSubject(pane, 'Subject t3')
+    expect(back().disabled).toBe(false)
+    fireEvent.click(back())
+    await expectPaneSubject(pane, 'Subject t2')
+    expect(screen.queryByTestId('thread-empty')).toBeNull()
+  })
+
+  it('parks on the retry state when the next filtered page keeps failing', async () => {
+    let listCalls = 0
+    const first = [thread('t1', false)]
+    const detailById = new Map(first.map((t) => [`${t.account}/${t.id}`, threadDetail(t)]))
+    Object.defineProperty(window, 'moki', {
+      value: {
+        call: (method: string, params?: { cursor?: unknown; account?: string; id?: string }) => {
+          if (method === 'accounts.list') {
+            const result: AccountsListResult = {
+              accounts: [{ address: 'bubbles@example.com', name: 'Bubbles', status: 'ok' }],
+              psymailImport: 'done'
+            }
+            return Promise.resolve(result)
+          }
+          if (method === 'mail.listThreads') {
+            listCalls += 1
+            if (params?.cursor === undefined) {
+              const result: MailListThreadsResult = {
+                threads: first,
+                unreachable: [],
+                authExpired: [],
+                next: { 'bubbles@example.com': '1' }
+              }
+              return Promise.resolve(result)
+            }
+            return Promise.reject(new Error('page down'))
+          }
+          if (method === 'mail.getThread') {
+            const key = `${params?.account}/${params?.id}`
+            return Promise.resolve(detailById.get(key) ?? { id: 'x', account: 'y', subject: '', messages: [] })
+          }
+          return Promise.reject(new Error(`unexpected method ${method}`))
+        },
+        on: () => () => {},
+        openExternal: () => Promise.resolve()
+      },
+      configurable: true
+    })
+    renderLens('psymail/commerce', 'Commerce', 'commerce')
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    fireEvent.click(screen.getByRole('radio', { name: 'Unread' }))
+
+    // The filtered view leaves nothing, the advance rejects, and the lens
+    // must park on the retry state instead of firing fetchNextPage forever.
+    expect(
+      await screen.findByText('Couldn’t load more threads', {}, { timeout: 5000 })
+    ).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined()
+    const parked = listCalls
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(listCalls).toBe(parked)
+  })
+
   it('clears the pane when the filter leaves nothing', async () => {
     mockBridge([thread('t1', false)])
     renderLens('psymail/commerce', 'Commerce', 'commerce')
@@ -245,6 +400,33 @@ describe('BundleLens', () => {
 
     expect(await screen.findByText('Commerce is clear')).toBeDefined()
     expect(screen.getByTestId('thread-empty')).toBeDefined()
+  })
+
+  it('walks this lens own thread history on Back/Forward', async () => {
+    mockBridge([thread('t1'), thread('t2')])
+    render(
+      <RpcProvider>
+        <HistoryChrome screen="commerce" />
+        <BundleLens label="psymail/commerce" title="Commerce" lensId="commerce" />
+      </RpcProvider>
+    )
+    const pane = screen.getByTestId('commerce-thread-pane')
+    const back = (): HTMLButtonElement =>
+      screen.getByRole('button', { name: 'History back' }) as HTMLButtonElement
+    const forward = (): HTMLButtonElement =>
+      screen.getByRole('button', { name: 'History forward' }) as HTMLButtonElement
+
+    expect(await screen.findByText('Subject t1')).toBeDefined()
+    expect(back().disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: /Sender t2/ }))
+    await expectPaneSubject(pane, 'Subject t2')
+    expect(back().disabled).toBe(false)
+
+    fireEvent.click(back())
+    await expectPaneSubject(pane, 'Subject t1')
+    expect(forward().disabled).toBe(false)
+    fireEvent.click(forward())
+    await expectPaneSubject(pane, 'Subject t2')
   })
 
   it.each([

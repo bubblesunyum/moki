@@ -1,5 +1,6 @@
 import { Icon, IconButton, Text } from '../ui'
 import { LensList } from './LensList'
+import { useScreenNavigation } from './screenHistory'
 import { useShell } from './ShellProvider'
 import './Sidebar.css'
 
@@ -17,6 +18,36 @@ function SidebarToggle(): React.JSX.Element {
       aria-expanded={sidebarOpen}
       className="moki-shell-toggle moki-no-drag"
     />
+  )
+}
+
+/* Window-chrome history: each screen owns its stack (screenHistory), so the
+ * buttons walk the active lens — or an open peek — and never change the
+ * active lens themselves. */
+function HistoryButtons(): React.JSX.Element {
+  const { activeLens, showPrimitives } = useShell()
+  const screen = showPrimitives ? 'primitives' : activeLens
+  const { canGoBack, canGoForward, goBack, goForward } = useScreenNavigation(screen)
+
+  return (
+    <>
+      <IconButton
+        icon="chevron-left"
+        label="Back"
+        disabled={!canGoBack}
+        aria-disabled={canGoBack ? undefined : 'true'}
+        onClick={goBack}
+        className="moki-no-drag"
+      />
+      <IconButton
+        icon="chevron-right"
+        label="Forward"
+        disabled={!canGoForward}
+        aria-disabled={canGoForward ? undefined : 'true'}
+        onClick={goForward}
+        className="moki-no-drag"
+      />
+    </>
   )
 }
 
@@ -44,20 +75,7 @@ export function Sidebar(): React.JSX.Element {
     <aside className="moki-sidebar" aria-label="Sidebar">
       <div className="moki-window-controls" data-testid="sidebar-drag">
         <span className="moki-traffic-gutter" aria-hidden="true" />
-        <IconButton
-          icon="chevron-left"
-          label="Back"
-          disabled
-          aria-disabled="true"
-          className="moki-no-drag"
-        />
-        <IconButton
-          icon="chevron-right"
-          label="Forward"
-          disabled
-          aria-disabled="true"
-          className="moki-no-drag"
-        />
+        <HistoryButtons />
       </div>
       <button type="button" className="moki-space-picker" aria-label="Space: Everything">
         <Icon name="infinity" size={16} />

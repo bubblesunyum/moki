@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react'
 import type { DocItem, DocSource } from '../../../../../../../packages/protocol/src/index'
 import { RpcProvider } from '../../rpc/provider'
+import { HistoryChrome } from '../../shell/testHistoryChrome'
 import { DOC_FIXTURES, DOC_SOURCES } from './fixtures'
 import { docsCacheKey } from './docsCache'
 import { DocsLens } from './DocsLens'
@@ -37,6 +38,15 @@ function setBridge(
 function renderLens(): void {
   render(
     <RpcProvider>
+      <DocsLens />
+    </RpcProvider>
+  )
+}
+
+function renderLensWithChrome(): void {
+  render(
+    <RpcProvider>
+      <HistoryChrome screen="docs" />
       <DocsLens />
     </RpcProvider>
   )
@@ -441,6 +451,87 @@ describe('DocsLens', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All' }))
     expect(screen.getByTestId(`docs-row-${other.id}`).getAttribute('aria-current')).toBe('true')
     expect(screen.getByTestId(`docs-row-${first.id}`).getAttribute('aria-current')).toBe('false')
+  })
+
+  it('Back and Forward walk picked docs like a browser', () => {
+    renderLensWithChrome()
+    const first = DOC_FIXTURES.drive[0]
+    const second = DOC_FIXTURES.drive[1]
+    const shown = (): string | null =>
+      screen.getByTestId('docs-preview-frame').getAttribute('src')
+
+    expect(shown()).toBe(first.openUrl)
+    const back = screen.getByRole('button', { name: 'History back' }) as HTMLButtonElement
+    expect(back.disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    fireEvent.click(screen.getByTestId(`docs-row-${second.id}`))
+    expect(shown()).toBe(second.openUrl)
+    expect(back.disabled).toBe(false)
+
+    fireEvent.click(back)
+    expect(shown()).toBe(first.openUrl)
+
+    const forward = screen.getByRole('button', { name: 'History forward' }) as HTMLButtonElement
+    expect(forward.disabled).toBe(false)
+    fireEvent.click(forward)
+    expect(shown()).toBe(second.openUrl)
+    expect(forward.disabled).toBe(true)
+  })
+
+  it('seeds the opening doc only after every source list settles', async () => {
+    // Out-of-order listings: Drive paints first, Craft later, Notion last.
+    // The preview moves with each arrival, so the base must wait for the
+    // final merged first row instead of freezing the first arrival.
+    const first: DocItem = {
+      id: 'fast-drive',
+      title: 'Fast drive',
+      source: 'drive',
+      updatedAt: new Date(1000).toISOString(),
+      openUrl: 'https://example.com/fast-drive'
+    }
+    const middle: DocItem = {
+      id: 'middle-craft',
+      title: 'Middle craft',
+      source: 'craft',
+      updatedAt: new Date(2000).toISOString(),
+      openUrl: 'https://example.com/middle-craft'
+    }
+    const last: DocItem = {
+      id: 'slow-notion',
+      title: 'Slow notion',
+      source: 'notion',
+      updatedAt: new Date(3000).toISOString(),
+      openUrl: 'https://example.com/slow-notion'
+    }
+    const answer = (item: DocItem): Promise<unknown> =>
+      Promise.resolve({ items: [item], unreachable: false, signedOut: false })
+    setBridge((_method, params) => {
+      const source = params?.source
+      if (source === 'drive') return answer(first)
+      const item = source === 'notion' ? last : middle
+      const delay = source === 'notion' ? 60 : 20
+      return new Promise((resolve) => {
+        setTimeout(() => resolve({ items: [item], unreachable: false, signedOut: false }), delay)
+      })
+    })
+    renderLensWithChrome()
+    const shown = (): string | null =>
+      screen.getByTestId('docs-preview-frame').getAttribute('src')
+    const back = screen.getByRole('button', { name: 'History back' }) as HTMLButtonElement
+
+    await waitFor(() => expect(shown()).toBe(last.openUrl))
+    expect(back.disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    fireEvent.click(screen.getByTestId(`docs-row-${middle.id}`))
+    await waitFor(() => expect(shown()).toBe(middle.openUrl))
+    expect(back.disabled).toBe(false)
+
+    // Back returns to the doc the lens actually opened on, not the first
+    // source that happened to resolve.
+    fireEvent.click(back)
+    await waitFor(() => expect(shown()).toBe(last.openUrl))
   })
 
   it('preselects ?mokiDoc= for captures', () => {
