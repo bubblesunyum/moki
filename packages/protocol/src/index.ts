@@ -165,6 +165,31 @@ export interface NotionSetTokenParams {
   token: string
 }
 
+/** One property value from a Notion database row, flattened. Text, title,
+ * select and status → string; number → number; checkbox → boolean;
+ * relation → the related pages' ids (dashed lowercase UUIDs); empty → null. */
+export type NotionPropertyValue = string | number | boolean | string[] | null
+
+/** One database row: its page id (dashed lowercase UUID), its page URL and
+ * its properties keyed by the property's name as it appears in Notion. */
+export interface NotionRow {
+  id: string
+  url: string
+  properties: Record<string, NotionPropertyValue>
+}
+
+export interface NotionQueryDataSourceParams {
+  /** The data source (collection) id, dashed UUID. */
+  dataSourceId: string
+}
+
+/** Same envelope rule as `notion.listRecents`: auth states travel in
+ * `status` with no rows; network failures throw (`unreachable`). */
+export interface NotionQueryDataSourceResult {
+  status: NotionRecentsStatus
+  rows: NotionRow[]
+}
+
 /** Craft Connect (connect.craft.do): the connection URL is the credential —
  * paste it once, the helper validates it with GET /connection and stores it
  * in its 0600 file. Listing is GET /documents?fetchMetadata=true, sorted
@@ -204,6 +229,10 @@ export interface RpcMethodMap {
   'calendar.listEvents': { params: CalendarListEventsParams; result: CalendarListEventsResult }
   'docs.listRecents': { params: DocsListRecentsParams; result: DocsListRecentsResult }
   'notion.listRecents': { params: void; result: NotionListRecentsResult }
+  'notion.queryDataSource': {
+    params: NotionQueryDataSourceParams
+    result: NotionQueryDataSourceResult
+  }
   'notion.setToken': { params: NotionSetTokenParams; result: { ok: boolean } }
   'notion.signOut': { params: void; result: { ok: boolean } }
   'craftConnect.validate': { params: CraftConnectSaveParams; result: CraftConnectValidateResult }

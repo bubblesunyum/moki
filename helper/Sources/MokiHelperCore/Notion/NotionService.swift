@@ -8,11 +8,13 @@ import Foundation
 // strictly one at a time (no TaskGroup — see swift-taskgroup-timeout trap).
 
 public struct NotionService: Sendable {
-    private let secrets: any SecretStoring
-    private let session: URLSession
-    private let rateLimiter: NotionRateLimiter
-    private let fixtures: Bool
-    private let mcpAuth: NotionMCPAuthService?
+    // Internal (not private): the data source query lives in
+    // `NotionDataSource.swift` as an extension in this same module.
+    let secrets: any SecretStoring
+    let session: URLSession
+    let rateLimiter: NotionRateLimiter
+    let fixtures: Bool
+    let mcpAuth: NotionMCPAuthService?
 
     public init(
         secrets: any SecretStoring = KeychainSecretStore(),
@@ -208,6 +210,7 @@ extension RPCServer {
                 secrets: secrets, session: session,
                 rateLimiter: NotionRateLimiter(), fixtures: fixtures)
             register("notion.listRecents", handler: notionListRecentsHandler(service: service))
+            register("notion.queryDataSource", handler: notionQueryDataSourceHandler(service: service))
             register("notion.setToken", handler: notionSetTokenHandler(service: service))
             register("notion.signOut", handler: notionSignOutHandler(service: service))
             register("notion.signInStart", handler: notionSignInFixtureStartHandler())
@@ -226,6 +229,7 @@ extension RPCServer {
             rateLimiter: NotionRateLimiter(), fixtures: fixtures,
             mcpAuth: mcpAuth)
         register("notion.listRecents", handler: notionListRecentsHandler(service: service))
+        register("notion.queryDataSource", handler: notionQueryDataSourceHandler(service: service))
         register("notion.setToken", handler: notionSetTokenHandler(service: service))
         register("notion.signOut", handler: notionSignOutHandler(service: service))
         register("notion.signInStart", handler: notionSignInStartHandler(service: mcpAuth))

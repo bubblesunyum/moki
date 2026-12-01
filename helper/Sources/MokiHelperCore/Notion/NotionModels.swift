@@ -187,6 +187,125 @@ func notionRecent(from item: NotionSearchItem) -> NotionRecent? {
         icon: item.icon?.emoji)
 }
 
+/// One property value from a Notion database row, flattened. Text, title,
+/// select and status → string; number → number; checkbox → boolean;
+/// relation → the related pages' ids (dashed lowercase UUIDs); empty → null.
+/// Mirrors `packages/protocol` (`NotionPropertyValue`).
+public enum NotionPropertyValue: Codable, Sendable, Equatable {
+    case string(String)
+    case number(Double)
+    case bool(Bool)
+    case strings([String])
+    case null
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+            return
+        }
+        if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+            return
+        }
+        if let value = try? container.decode([String].self) {
+            self = .strings(value)
+            return
+        }
+        if let value = try? container.decode(Double.self) {
+            self = .number(value)
+            return
+        }
+        if let value = try? container.decode(String.self) {
+            self = .string(value)
+            return
+        }
+        throw DecodingError.dataCorruptedError(
+            in: container,
+            debugDescription: "Unrecognized Notion property value")
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null:
+            try container.encodeNil()
+        case .bool(let value):
+            try container.encode(value)
+        case .strings(let value):
+            try container.encode(value)
+        case .number(let value):
+            try container.encode(value)
+        case .string(let value):
+            try container.encode(value)
+        }
+    }
+}
+
+/// One database row: its page id (dashed lowercase UUID), its page URL and
+/// its properties keyed by the property's name as it appears in Notion.
+/// Mirrors `packages/protocol` (`NotionRow`).
+public struct NotionRow: Codable, Sendable, Equatable {
+    public var id: String
+    public var url: String
+    public var properties: [String: NotionPropertyValue]
+
+    public init(id: String, url: String, properties: [String: NotionPropertyValue]) {
+        self.id = id
+        self.url = url
+        self.properties = properties
+    }
+}
+
+public struct NotionQueryDataSourceParams: Codable, Sendable {
+    /// The data source (collection) id, dashed UUID.
+    public var dataSourceId: String
+
+    public init(dataSourceId: String) {
+        self.dataSourceId = dataSourceId
+    }
+}
+
+/// Same envelope rule as `notion.listRecents`: auth states travel in
+/// `status` with no rows; network failures throw (`unreachable`).
+public struct NotionQueryDataSourceResult: Codable, Sendable, Equatable {
+    public var status: NotionRecentsStatus
+    public var rows: [NotionRow]
+
+    public init(status: NotionRecentsStatus, rows: [NotionRow]) {
+        self.status = status
+        self.rows = rows
+    }
+}
+
+// MARK: - Page id helpers (data source rows)
+
+/// Normalize a Notion page/data-source id to dashed lowercase. Returns nil
+/// when the value holds no 32-hex id at all.
+func notionNormalizePageID(_ raw: String) -> String? {
+    let hex = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        .lowercased()
+        .replacingOccurrences(of: "-", with: "")
+    guard hex.count == 32, hex.allSatisfy({ $0.isHexDigit }) else { return nil }
+    let chars = Array(hex)
+    return
+        "\(String(chars[0..<8]))-\(String(chars[8..<12]))-\(String(chars[12..<16]))-\(String(chars[16..<20]))-\(String(chars[20..<32]))"
+}
+
+/// Extract the dashed lowercase page id from a Notion page URL
+/// (`https://app.notion.com/<32 hex>` or a titled `…/Name-<32 hex>` form).
+func notionPageID(fromURLString raw: String) -> String? {
+    guard
+        let regex = try? NSRegularExpression(
+            pattern:
+                "[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}"),
+        let match = regex.firstMatch(
+            in: raw, range: NSRange(raw.startIndex..., in: raw)),
+        let range = Range(match.range, in: raw)
+    else { return nil }
+    return notionNormalizePageID(String(raw[range]))
+}
+
 /// Map a non-200 search status. 401 means the stored token died
 /// (`auth_expired`); 429 is a distinct `rate_limited` so the lens can say
 /// "try again" instead of "check your connection"; anything else is a
