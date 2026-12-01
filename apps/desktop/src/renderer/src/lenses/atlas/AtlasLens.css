@@ -170,6 +170,9 @@
 .city-slab {
   display: block;
   border-radius: 20px;
+  transition:
+    width 600ms ease,
+    height 600ms ease;
   background: radial-gradient(
     closest-side,
     color-mix(in srgb, var(--atlas-color) 26%, transparent),
@@ -425,6 +428,17 @@
 
 .city-road.is-dashed {
   stroke-dasharray: 3 3;
+}
+
+/* Reduced-motion traffic: static dots spaced along the road (rendered in
+ * place of the SMIL particles, so no animation runs). */
+.city-road-dots {
+  fill: none;
+  stroke: var(--moki-accent-cyan);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 5;
+  opacity: 0.85;
 }
 
 .moki-atlas-view.has-hover .city-road:not(.is-hot) {

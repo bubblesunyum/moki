@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type {
   AtlasAreaGraph,
   AtlasPoint,
@@ -88,9 +89,10 @@ export function buildingSlots(
     case 'houses': {
       return ordered.map((tile, index) => {
         const spot = HOUSE_SCATTER[index % HOUSE_SCATTER.length]
+        const cycle = Math.floor(index / HOUSE_SCATTER.length)
         return {
           tile,
-          dx: spot.dx * spread,
+          dx: spot.dx * spread + cycle * 2.4,
           dy: spot.dy * spread,
           w: 28,
           d: 28,
@@ -112,6 +114,24 @@ export function buildingSlots(
     }
     case 'cluster':
     default: {
+      if (roomy) {
+        /* Zoomed dossiers need distinct x per building: the grid repeats
+         * columns, putting two leaders on one vertical path so one always
+         * crosses the other's chip. A single file on one depth keeps every
+         * leader on its own path at a uniform perspective factor; the
+         * spacing clears the 200px dossiers at reference table sizes so
+         * chips rarely stack (smaller tables stack vertically instead,
+         * leaders still clear), and the slab grows to fit. */
+        return ordered.map((tile, index) => ({
+          tile,
+          dx: (index - (ordered.length - 1) / 2) * 5.2,
+          dy: 0,
+          w: 36,
+          d: 36,
+          h: BUILDING_HEIGHT[tile.bucket],
+          roof: false
+        }))
+      }
       const rows = Math.max(1, Math.ceil(ordered.length / 3))
       return ordered.map((tile, index) => ({
         tile,
@@ -204,6 +224,45 @@ const TRAFFIC_PARTICLES: Record<RoadSpec['traffic'], { count: number; dur: numbe
   trickle: { count: 1, dur: 10 }
 }
 
+/* Smallest platform that still holds every building base, in px for the
+ * measured table: half-extents of the roomy offsets plus half footprints,
+ * with a margin all round. The open district renders its slab at this
+ * size so zoomed buildings never spill off it. */
+export function roomySlabSize(
+  slots: BuildingSlot[],
+  tableW: number,
+  tableH: number
+): { width: number; height: number } {
+  let halfW = 0
+  let halfH = 0
+  for (const slot of slots) {
+    halfW = Math.max(halfW, (Math.abs(slot.dx) / 100) * tableW + slot.w / 2)
+    halfH = Math.max(halfH, (Math.abs(slot.dy) / 100) * tableH + slot.d / 2)
+  }
+  const pad = 30
+  return { width: Math.ceil(halfW * 2 + pad * 2), height: Math.ceil(halfH * 2 + pad * 2) }
+}
+
+/* Reduced-motion switch for the roads: hiding the particles with CSS
+ * would leave their animateMotion running, so the roads skip SMIL
+ * entirely and render static dots spaced along the path instead. */
+export function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onChange = (): void => setReduced(query.matches)
+    query.addEventListener?.('change', onChange)
+    return () => query.removeEventListener?.('change', onChange)
+  }, [])
+  return reduced
+}
+
 function round1(value: number): number {
   return Math.round(value * 10) / 10
 }
@@ -219,6 +278,7 @@ function lineD(from: AtlasPoint, to: AtlasPoint): string {
 }
 
 export function CityRoads({ roads }: { roads: RoadSpec[] }): React.JSX.Element {
+  const reducedMotion = usePrefersReducedMotion()
   return (
     <svg
       className="city-roads"
@@ -246,22 +306,31 @@ export function CityRoads({ roads }: { roads: RoadSpec[] }): React.JSX.Element {
               data-edge={road.key}
               vectorEffect="non-scaling-stroke"
             />
-            {Array.from({ length: particles.count }, (_, index) => (
-              <circle
-                key={index}
-                className="city-particle"
-                r={0.5}
-                data-road={road.key}
-                aria-hidden="true"
-              >
-                <animateMotion
-                  dur={`${particles.dur}s`}
-                  begin={`${(-(index * particles.dur) / particles.count).toFixed(1)}s`}
-                  repeatCount="indefinite"
-                  path={road.d}
-                />
-              </circle>
-            ))}
+            {!reducedMotion &&
+              Array.from({ length: particles.count }, (_, index) => (
+                <circle
+                  key={index}
+                  className="city-particle"
+                  r={0.5}
+                  data-road={road.key}
+                  aria-hidden="true"
+                >
+                  <animateMotion
+                    dur={`${particles.dur}s`}
+                    begin={`${(-(index * particles.dur) / particles.count).toFixed(1)}s`}
+                    repeatCount="indefinite"
+                    path={road.d}
+                  />
+                </circle>
+              ))}
+            {reducedMotion && particles.count > 0 && (
+              <path
+                d={road.d}
+                className="city-road-dots"
+                data-dots={road.key}
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
           </g>
         )
       })}
@@ -272,6 +341,7 @@ export function CityRoads({ roads }: { roads: RoadSpec[] }): React.JSX.Element {
 export function AtlasCity({
   graph,
   positions,
+  tableSize,
   activeName,
   chain,
   chainAreas,
@@ -282,6 +352,8 @@ export function AtlasCity({
 }: {
   graph: AtlasAreaGraph
   positions: Map<string, AtlasPoint>
+  /** Measured table px, for sizing the open district's slab. */
+  tableSize: { w: number; h: number } | null
   activeName: string | null
   chain: Set<string> | null
   chainAreas: Set<string> | null
@@ -293,7 +365,9 @@ export function AtlasCity({
   const byName = new Map(graph.areas.map((area) => [area.name, area]))
   const active = activeName === null ? null : (byName.get(activeName) ?? null)
 
-  /* District slabs: clickable on the board, textless — names float above. */
+  /* District slabs: clickable on the board, textless — names float above.
+   * The open district grows its slab to the roomy layout so every
+   * building base sits on the platform. */
   const districts = graph.areas.map((area) => {
     const pos = positions.get(area.name) ?? { x: 50, y: 50 }
     const form = districtForm(area.name)
@@ -307,6 +381,11 @@ export function AtlasCity({
     ]
       .filter(Boolean)
       .join(' ')
+    const open = active !== null && area.name === active.name
+    const slab =
+      open && tableSize !== null
+        ? roomySlabSize(buildingSlots(form, area.tiles, true), tableSize.w, tableSize.h)
+        : null
     return (
       <button
         key={area.name}
@@ -318,7 +397,15 @@ export function AtlasCity({
         aria-label={`${area.name}, ${area.statusWord}`}
         onClick={() => onOpenDistrict(area.name)}
       >
-        <span className="city-slab" aria-hidden="true" />
+        <span
+          className="city-slab"
+          style={
+            slab === null
+              ? undefined
+              : { width: `${slab.width}px`, height: `${slab.height}px` }
+          }
+          aria-hidden="true"
+        />
       </button>
     )
   })

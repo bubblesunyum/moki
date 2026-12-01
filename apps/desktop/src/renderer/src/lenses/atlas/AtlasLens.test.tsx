@@ -6,6 +6,7 @@ import type { NotionQueryDataSourceResult } from '../../../../../../../packages/
 import { RpcProvider } from '../../rpc/provider'
 import { AtlasLens } from './AtlasLens'
 import { ATLAS_FIXTURES } from './atlasFixtures'
+import { districtPositions, fitCamera, zoomCamera } from './atlasAreas'
 
 const PRODUCT_ID = '41e27adf-afd7-81d4-ace0-e8b8ff9e9110'
 const VOUCHING_ID = '41e27adf-afd7-818b-b90e-dffb6fed36c2'
@@ -294,5 +295,45 @@ describe('AtlasLens', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+
+  function expectPlaneTransform(actual: string | undefined, tx: number, ty: number, s: number): void {
+    /* cssstyle serializes to 5 decimals — compare the numbers, not the string. */
+    const match = /rotateX\((.+)deg\) translate\((.+)%, (.+)%\) scale\((.+)\)/.exec(actual ?? '')
+    expect(match).not.toBeNull()
+    const [, deg, atx, aty, as] = match as unknown as string[]
+    expect(Number(deg)).toBeCloseTo(54, 5)
+    expect(Number(atx)).toBeCloseTo(tx, 5)
+    expect(Number(aty)).toBeCloseTo(ty, 5)
+    expect(Number(as)).toBeCloseTo(s, 5)
+  }
+
+  it('renders the top-view fit camera on the plane so labels agree with the board', () => {
+    renderLens()
+    const names = [
+      'Strategy',
+      'Product',
+      'Engineering',
+      'Community and partners',
+      'Legal and operations'
+    ]
+    const camera = fitCamera(districtPositions(names))
+    const plane = document.querySelector('.moki-atlas-plane') as HTMLElement | null
+    expectPlaneTransform(plane?.style.transform, camera.tx, camera.ty, camera.s)
+  })
+
+  it('flies the plane to the zoom camera when a district opens', () => {
+    renderLens()
+    clickLabel('atlas-label-product')
+    const positions = districtPositions([
+      'Strategy',
+      'Product',
+      'Engineering',
+      'Community and partners',
+      'Legal and operations'
+    ])
+    const camera = zoomCamera(positions.get('Product') as { x: number; y: number })
+    const plane = document.querySelector('.moki-atlas-plane') as HTMLElement | null
+    expectPlaneTransform(plane?.style.transform, camera.tx, camera.ty, camera.s)
   })
 })

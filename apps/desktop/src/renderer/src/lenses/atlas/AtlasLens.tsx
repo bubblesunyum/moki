@@ -6,7 +6,7 @@ import { GREATER_BETA } from './sources'
 import { useAtlasRows } from './useAtlasRows'
 import { AtlasDetail } from './AtlasDetail'
 import { AtlasCity } from './AtlasCity'
-import { AtlasLabels, districtLabelItems, type AtlasCamera } from './AtlasLabels'
+import { AtlasLabels, districtLabelItems, planeTransform, type AtlasCamera } from './AtlasLabels'
 import './AtlasLens.css'
 
 /* Atlas lens: a holographic city over a Notion database. Three levels on
@@ -249,19 +249,14 @@ export function AtlasLens(): React.JSX.Element {
         <div className="moki-atlas-table" ref={tableRef}>
           <div
             className="moki-atlas-plane"
-            style={
-              activePos === null
-                ? undefined
-                : {
-                    transform: `rotateX(54deg) translate(${camera.tx}%, ${camera.ty}%) scale(${camera.s})`
-                  }
-            }
+            style={{ transform: planeTransform(camera) }}
           >
             <div className="moki-atlas-grid" aria-hidden="true" />
             <div className="moki-atlas-scan" aria-hidden="true" />
             <AtlasCity
               graph={graph}
               positions={positions}
+              tableSize={tableSize}
               activeName={active?.name ?? null}
               chain={chain}
               chainAreas={chainAreas}
