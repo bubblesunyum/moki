@@ -142,6 +142,15 @@
   --moki-atlas-edge-hot: var(--moki-accent-cyan);
   --moki-atlas-edge-critical: #bdf3ff;
   --moki-atlas-hover: rgba(255, 255, 255, 0.42);
+
+  /* Atlas hologram table (lenses/atlas): the tilted plane's grid light,
+   * beacon glow and scan wash. Status hues reuse the bucket tokens above. */
+  --moki-atlas-grid: rgba(61, 232, 255, 0.13);
+  --moki-atlas-glow: rgba(61, 232, 255, 0.55);
+  --moki-atlas-scan: rgba(61, 232, 255, 0.08);
+  --moki-atlas-table: rgba(10, 16, 28, 0.72);
+  /* Atlas city roads: the glowing ways between districts. */
+  --moki-atlas-road: rgba(61, 232, 255, 0.5);
 }
 
 /* Window backdrop (brief §1): base gradient + four blurred glows + 12% dim. */

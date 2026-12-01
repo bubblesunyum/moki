@@ -285,11 +285,13 @@ struct NotionDataSourceQueryResponse: Decodable {
 struct NotionDataSourcePage: Decodable {
     var id: String?
     var url: String?
+    var lastEditedTime: String?
     var properties: [String: JSONValue]?
 
     enum CodingKeys: String, CodingKey {
         case id
         case url
+        case lastEditedTime = "last_edited_time"
         case properties
     }
 }
@@ -307,7 +309,7 @@ func notionDataSourceRESTRow(from page: NotionDataSourcePage) -> NotionRow? {
     for (name, property) in page.properties ?? [:] {
         properties[name] = notionDataSourceRESTValue(property)
     }
-    return NotionRow(id: id, url: url, properties: properties)
+    return NotionRow(id: id, url: url, properties: properties, lastEditedTime: page.lastEditedTime)
 }
 
 /// Flatten one typed REST property. title/rich_text → joined plain_text;

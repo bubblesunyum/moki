@@ -9,6 +9,8 @@ export interface AtlasFieldNames {
   title: string
   /** Select/status label, e.g. 'Status'. */
   status: string
+  /** Area select, e.g. 'Area' — falls back to the component map below. */
+  area: string
   /** One-line summary shown on the tile, e.g. 'Glance'. */
   glance: string
   /** Next step shown on the tile, e.g. 'Up next'. */
@@ -40,6 +42,7 @@ export const GREATER_BETA: AtlasSourceConfig = {
   fields: {
     title: 'Component',
     status: 'Status',
+    area: 'Area',
     glance: 'Glance',
     next: 'Up next',
     dependsOn: 'Depends on',
@@ -47,4 +50,33 @@ export const GREATER_BETA: AtlasSourceConfig = {
     order: 'Order'
   },
   detailFields: ['Now', 'Left', 'Source']
+}
+
+/* Area fallback keyed by Component name, until Notion carries the Area
+ * select on every row (the field name stays `area: 'Area'` above). Rows
+ * the map does not know land in `ATLAS_AREA_OTHER`. */
+export const ATLAS_AREA_OTHER = 'Other'
+
+export const ATLAS_AREA_ORDER = [
+  'Strategy',
+  'Product',
+  'Engineering',
+  'Community and partners',
+  'Legal and operations'
+] as const
+
+export const ATLAS_AREA_FALLBACK: Record<string, string> = {
+  'Scope and date': 'Strategy',
+  'Metrics and analytics': 'Strategy',
+  'Product flows': 'Product',
+  'Visual design': 'Product',
+  'Vouching and check-out': 'Product',
+  'Support stats': 'Product',
+  'Redemption and rewards': 'Product',
+  Content: 'Product',
+  'Engineering build': 'Engineering',
+  'Beta testers': 'Community and partners',
+  'Partner businesses': 'Community and partners',
+  'Legal and privacy': 'Legal and operations',
+  'Launch ops': 'Legal and operations'
 }

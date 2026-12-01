@@ -13,6 +13,8 @@ interface AtlasFixtureSpec {
   id: string
   order: number
   component: string
+  area: string
+  editedHoursAgo: number | null
   status: string
   owner: string
   glance: string
@@ -27,9 +29,14 @@ function row(spec: AtlasFixtureSpec): NotionRow {
   return {
     id: spec.id,
     url: `https://app.notion.com/${spec.id.replace(/-/g, '')}`,
+    lastEditedTime:
+      spec.editedHoursAgo === null
+        ? null
+        : new Date(Date.now() - spec.editedHoursAgo * 3600 * 1000).toISOString(),
     properties: {
       Order: spec.order,
       Component: spec.component,
+      Area: spec.area,
       Status: spec.status,
       Owner: spec.owner,
       Glance: spec.glance,
@@ -61,6 +68,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: PRODUCT,
     order: 1,
     component: 'Product flows',
+    area: 'Product',
+    editedHoursAgo: 1,
     status: 'Nearly ready',
     owner: 'bubbles, Aish',
     glance: '65 screens across 9 flows',
@@ -74,6 +83,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: VOUCHING,
     order: 2,
     component: 'Vouching and check-out',
+    area: 'Product',
+    editedHoursAgo: 3,
     status: 'Waiting on decisions',
     owner: 'Team',
     glance: 'No final call yet',
@@ -87,6 +98,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: SUPPORT,
     order: 3,
     component: 'Support stats',
+    area: 'Product',
+    editedHoursAgo: 48,
     status: 'Waiting on decisions',
     owner: 'Team',
     glance: 'Five categories decided',
@@ -100,6 +113,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: REDEEM,
     order: 4,
     component: 'Redemption and rewards',
+    area: 'Product',
+    editedHoursAgo: 250,
     status: 'Nearly ready',
     owner: 'Engineering, Clayton',
     glance: 'POS code first, PIN backup',
@@ -113,6 +128,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: VISUAL,
     order: 5,
     component: 'Visual design',
+    area: 'Product',
+    editedHoursAgo: 96,
     status: 'In progress',
     owner: 'bubbles, Aish, Clayton',
     glance: 'Colour wireframes on the system',
@@ -126,6 +143,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: BUILD,
     order: 6,
     component: 'Engineering build',
+    area: 'Engineering',
+    editedHoursAgo: 5,
     status: 'Waiting on decisions',
     owner: "Engineering (Aufstin's team)",
     glance: '227 tickets, most waiting',
@@ -139,6 +158,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: SCOPE,
     order: 7,
     component: 'Scope and date',
+    area: 'Strategy',
+    editedHoursAgo: 20,
     status: 'Waiting on decisions',
     owner: 'Team, Clayton',
     glance: 'Austin, English, one loop',
@@ -152,6 +173,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: METRICS,
     order: 8,
     component: 'Metrics and analytics',
+    area: 'Strategy',
+    editedHoursAgo: 72,
     status: 'In progress',
     owner: 'bubbles, Aish',
     glance: 'Metrics page drafted',
@@ -165,6 +188,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: PARTNER,
     order: 9,
     component: 'Partner businesses',
+    area: 'Community and partners',
+    editedHoursAgo: 240,
     status: 'Early',
     owner: 'Clayton',
     glance: "Amy's open to a POS talk",
@@ -178,6 +203,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: TESTERS,
     order: 10,
     component: 'Beta testers',
+    area: 'Community and partners',
+    editedHoursAgo: 144,
     status: 'Early',
     owner: 'Aish',
     glance: '4 of 5–8 interviews done',
@@ -191,6 +218,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: LEGAL,
     order: 11,
     component: 'Legal and privacy',
+    area: 'Legal and operations',
+    editedHoursAgo: 270,
     status: 'Early',
     owner: 'Clayton, with the lawyer',
     glance: 'Terms of use in progress',
@@ -204,6 +233,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: CONTENT,
     order: 12,
     component: 'Content',
+    area: 'Product',
+    editedHoursAgo: 260,
     status: 'Early',
     owner: 'Team, Clayton',
     glance: 'Team writes all quests',
@@ -217,6 +248,8 @@ export const ATLAS_FIXTURES: NotionRow[] = [
     id: LAUNCH_OPS,
     order: 13,
     component: 'Launch ops',
+    area: 'Legal and operations',
+    editedHoursAgo: 280,
     status: 'Not started',
     owner: 'Team',
     glance: 'Nothing started',

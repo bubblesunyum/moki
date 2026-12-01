@@ -29,10 +29,12 @@ describe('captureSelection', () => {
   it('reads atlas knobs from the env', () => {
     const selection = captureSelectionFromEnv({
       MOKI_ATLAS_DETAIL: 'row-1',
-      MOKI_ATLAS_HOVER: ' row-2 '
+      MOKI_ATLAS_HOVER: ' row-2 ',
+      MOKI_ATLAS_AREA: ' Design '
     })
     expect(selection.atlasDetail).toBe('row-1')
     expect(selection.atlasHover).toBe('row-2')
+    expect(selection.atlasArea).toBe('Design')
   })
 
   it('blank atlas knobs stay unset', () => {
@@ -44,6 +46,12 @@ describe('captureSelection', () => {
     const selection = captureSelectionFromEnv({ MOKI_ATLAS_DETAIL: 'row-1' })
     expect(withCaptureSelection('https://localhost/', selection)).toContain('mokiAtlasDetail=row-1')
     expect(captureSelectionQuery(selection)).toEqual({ mokiAtlasDetail: 'row-1' })
+  })
+
+  it('carries the atlas area knob onto the startup URL and query', () => {
+    const selection = captureSelectionFromEnv({ MOKI_ATLAS_AREA: 'Design' })
+    expect(withCaptureSelection('https://localhost/', selection)).toContain('mokiAtlasArea=Design')
+    expect(captureSelectionQuery(selection)).toEqual({ mokiAtlasArea: 'Design' })
   })
 
   it('leaves the URL untouched with no selection', () => {

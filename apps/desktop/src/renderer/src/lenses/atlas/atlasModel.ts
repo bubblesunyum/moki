@@ -289,3 +289,65 @@ export function buildAtlasTiles(rows: NotionRow[], config: AtlasSourceConfig): A
   }
   return tiles
 }
+
+function compareTiles(a: AtlasTile, b: AtlasTile): number {
+  return a.order - b.order || a.title.localeCompare(b.title) || (a.id < b.id ? -1 : 1)
+}
+
+function chainLess(a: AtlasTile[], b: AtlasTile[]): number {
+  const length = Math.min(a.length, b.length)
+  for (let i = 0; i < length; i += 1) {
+    const order = compareTiles(a[i], b[i])
+    if (order !== 0) return order
+  }
+  return a.length - b.length
+}
+
+/* Longest chain of not-done tiles ending at a sink (a tile nothing depends
+ * on), so the chain runs toward launch. Ties break deterministically by
+ * (order, title, id) — on the GREATER graph, Vouching (order 2) wins over
+ * Support stats (order 3). The shared back-edge set leaves a DAG, so plain
+ * memoization terminates; when no not-done chain reaches a sink the path
+ * is empty. */
+export function criticalPathIds(tiles: AtlasTile[]): string[] {
+  const byId = new Map(tiles.map((tile) => [tile.id, tile]))
+  const live = new Set(tiles.filter((tile) => tile.bucket !== 'done').map((tile) => tile.id))
+  const ignored = dependencyBackEdges(
+    tiles.map((tile) => tile.id),
+    (id) => byId.get(id)?.depIds ?? []
+  )
+  const memo = new Map<string, AtlasTile[] | null>()
+
+  function best(id: string): AtlasTile[] | null {
+    const known = memo.get(id)
+    if (known !== undefined) return known
+    const tile = byId.get(id)
+    if (tile === undefined || !live.has(id)) {
+      memo.set(id, null)
+      return null
+    }
+    let out: AtlasTile[] | null = tile.sink ? [tile] : null
+    for (const depId of tile.dependentIds) {
+      if (!live.has(depId) || ignored.has(`${id}>${depId}`)) continue
+      const tail = best(depId)
+      if (tail === null) continue
+      const candidate = [tile, ...tail]
+      const longer = out === null || candidate.length > out.length
+      const tied = out !== null && candidate.length === out.length && chainLess(candidate, out) < 0
+      if (longer || tied) out = candidate
+    }
+    memo.set(id, out)
+    return out
+  }
+
+  let winner: AtlasTile[] | null = null
+  for (const tile of [...tiles].sort(compareTiles)) {
+    const candidate = best(tile.id)
+    if (candidate === null) continue
+    const longer = winner === null || candidate.length > winner.length
+    const tied =
+      winner !== null && candidate.length === winner.length && chainLess(candidate, winner) < 0
+    if (longer || tied) winner = candidate
+  }
+  return winner === null ? [] : winner.map((tile) => tile.id)
+}

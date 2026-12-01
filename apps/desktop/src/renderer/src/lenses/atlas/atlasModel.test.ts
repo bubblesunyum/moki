@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NotionRow } from '../../../../../../../packages/protocol/src/index'
-import { buildAtlasTiles, statusBucket } from './atlasModel'
-import { criticalPathIds } from './atlasLayout'
+import { buildAtlasTiles, criticalPathIds, statusBucket } from './atlasModel'
 import { ATLAS_FIXTURES } from './atlasFixtures'
 import { GREATER_BETA } from './sources'
 

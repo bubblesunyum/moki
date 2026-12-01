@@ -1,16 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { NotionQueryDataSourceResult } from '../../../../../../../packages/protocol/src/index'
 import { RpcProvider } from '../../rpc/provider'
-import { AtlasLens, fitScale } from './AtlasLens'
+import { AtlasLens } from './AtlasLens'
 import { ATLAS_FIXTURES } from './atlasFixtures'
 
 const PRODUCT_ID = '41e27adf-afd7-81d4-ace0-e8b8ff9e9110'
 const VOUCHING_ID = '41e27adf-afd7-818b-b90e-dffb6fed36c2'
-const SUPPORT_ID = '41e27adf-afd7-815d-b261-fcb1def55c4a'
-const LAUNCH_OPS_ID = '41e27adf-afd7-81a1-8b50-d4a91e0b0bc1'
+const BUILD_ID = '41e27adf-afd7-8110-8614-f74cc0e04e1f'
 
 afterEach(() => {
   cleanup()
@@ -46,86 +45,107 @@ function okBridge(): void {
   })
 }
 
+/* The floating labels are buttons inside a positioned wrapper. */
+function clickLabel(testid: string): void {
+  fireEvent.click(within(screen.getByTestId(testid)).getByRole('button'))
+}
+
 describe('AtlasLens', () => {
-  it('renders one tile per row plus Launch with no bridge', () => {
+  it('shows 5 districts with floating decision badges and no part names', () => {
     renderLens()
-    const tiles = document.querySelectorAll('[data-testid^="atlas-tile-"]')
-    expect(tiles).toHaveLength(13)
-    expect(screen.getByTestId('atlas-launch')).toBeDefined()
-    expect(screen.getByTestId('atlas-launch').textContent).toContain('Beta launch')
-    /* Tile face: name, status colour, Glance, next, owner initial. */
-    const product = screen.getByTestId(
-      'atlas-tile-41e27adf-afd7-81d4-ace0-e8b8ff9e9110'
+    expect(document.querySelectorAll('[data-testid^="atlas-district-"]')).toHaveLength(5)
+    expect(document.querySelectorAll('[data-testid^="atlas-building-"]')).toHaveLength(13)
+    /* Labels float above the board, one per district. */
+    for (const [slug, name] of [
+      ['strategy', 'Strategy'],
+      ['product', 'Product'],
+      ['engineering', 'Engineering'],
+      ['community-and-partners', 'Community and partners'],
+      ['legal-and-operations', 'Legal and operations']
+    ] as const) {
+      expect(screen.getByTestId(`atlas-label-${slug}`).textContent).toContain(name)
+    }
+    /* Decision badges: Product 2, Strategy 1, Engineering 1, others hidden. */
+    expect(screen.getByTestId('atlas-label-product-badge').textContent).toBe('2')
+    expect(screen.getByTestId('atlas-label-strategy-badge').textContent).toBe('1')
+    expect(screen.getByTestId('atlas-label-engineering-badge').textContent).toBe('1')
+    expect(screen.queryByTestId('atlas-label-community-and-partners-badge')).toBeNull()
+    expect(screen.queryByTestId('atlas-label-legal-and-operations-badge')).toBeNull()
+    /* Top level reads districts plus one status line each — no parts. */
+    expect(screen.getByTestId('atlas-label-product').textContent).toContain('2 decisions')
+    expect(screen.getByTestId('atlas-label-strategy').textContent).toContain('1 decision')
+    expect(screen.getByTestId('atlas-label-community-and-partners').textContent).toContain('on track')
+    expect(screen.getByTestId('atlas-label-legal-and-operations').textContent).toContain('not started')
+    expect(screen.queryByText('Product flows')).toBeNull()
+    expect(screen.queryByText('Vouching and check-out')).toBeNull()
+  })
+
+  it('draws district roads with traffic and wider critical roads', () => {
+    renderLens()
+    const svg = screen.getByTestId('atlas-roads')
+    expect(svg.tagName).toBe('svg')
+    /* Seven aggregated district pairs, dependency → dependent. */
+    expect(document.querySelector('[data-edge="Strategy>Product"]')).not.toBeNull()
+    expect(document.querySelector('[data-edge="Product>Engineering"]')).not.toBeNull()
+    /* The critical chain's road steps run wider. */
+    const critical = [...document.querySelectorAll('.city-road.is-critical')].map((road) =>
+      road.getAttribute('data-edge')
     )
-    expect(product.textContent).toContain('Product flows')
-    expect(product.textContent).toContain('65 screens across 9 flows')
-    expect(product.textContent).toContain('Draw the check-out flow')
-    expect(product.textContent).toContain('B')
-    /* Status reads from the whole tile's tint, keyed by bucket. */
-    expect(product.className).toContain('moki-atlas-tile--nearly')
+    expect(critical).toEqual(['Engineering>Legal and operations', 'Product>Engineering'])
+    /* Busy roads carry five particles; the quiet corner trickles. */
+    expect(document.querySelectorAll('[data-road="Strategy>Product"]').length).toBe(5)
+    expect(document.querySelectorAll('[data-road="Strategy>Legal and operations"]').length).toBe(2)
   })
 
-  it('marks not-started rows hollow and blocked rows dimmed', () => {
+  it('clicking a district unfolds its buildings with labels; Escape flies back out', async () => {
     renderLens()
-    const launchOps = screen.getByTestId(`atlas-tile-${LAUNCH_OPS_ID}`)
-    expect(launchOps.className).toContain('moki-atlas-tile--notStarted')
-    expect(launchOps.className).toContain('moki-atlas-tile--blocked')
-    /* Roots can move today: bright. */
-    const vouching = screen.getByTestId('atlas-tile-41e27adf-afd7-818b-b90e-dffb6fed36c2')
-    expect(vouching.className).not.toContain('moki-atlas-tile--blocked')
-  })
-
-  it('draws the critical path thicker and sinks into Launch', () => {
-    renderLens()
-    const critical = document.querySelectorAll('.moki-atlas-edge--critical')
-    /* Vouching → Product flows → Engineering build → Launch ops → launch. */
-    expect(critical).toHaveLength(4)
-    /* Only the critical path earns a line into Launch. */
-    const launchEdges = document.querySelectorAll('[data-edge$=">__launch"]')
-    expect(launchEdges).toHaveLength(1)
-    expect(launchEdges[0].getAttribute('data-edge')).toBe(
-      '41e27adf-afd7-81a1-8b50-d4a91e0b0bc1>__launch'
+    clickLabel('atlas-label-product')
+    expect(screen.getByTestId('atlas-crumb').textContent).toContain('Product')
+    /* One floating dossier per building. */
+    expect(screen.getByTestId(`atlas-label-part-${VOUCHING_ID}`).textContent).toContain(
+      'Vouching and check-out'
     )
+    expect(screen.getByTestId(`atlas-label-part-${PRODUCT_ID}`).textContent).toContain(
+      '65 screens across 9 flows'
+    )
+    /* Other districts' buildings stay unlabeled. */
+    expect(screen.queryByTestId(`atlas-label-part-${BUILD_ID}`)).toBeNull()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByTestId(`atlas-label-part-${VOUCHING_ID}`)).toBeNull()
+    })
+    expect(document.querySelectorAll('[data-testid^="atlas-district-"]')).toHaveLength(5)
   })
 
-  it('hover lights the dependency chain and fades the rest', () => {
-    renderLens()
-    const product = screen.getByTestId('atlas-tile-41e27adf-afd7-81d4-ace0-e8b8ff9e9110')
-    fireEvent.mouseEnter(product)
-    expect(screen.getByTestId('atlas-view').className).toContain('has-hover')
-    /* Product flows depends on Vouching and Support stats — both light up. */
-    expect(
-      screen.getByTestId('atlas-tile-41e27adf-afd7-818b-b90e-dffb6fed36c2').className
-    ).toContain('is-chain')
-    expect(
-      screen.getByTestId('atlas-tile-41e27adf-afd7-815d-b261-fcb1def55c4a').className
-    ).toContain('is-chain')
-    /* Unrelated tiles fade. */
-    expect(
-      screen.getByTestId('atlas-tile-41e27adf-afd7-8152-846f-d3a20a1af371').className
-    ).not.toContain('is-chain')
-    fireEvent.mouseLeave(product)
-    expect(screen.getByTestId('atlas-view').className).not.toContain('has-hover')
-  })
-
-  it('click zooms into the detail; Escape zooms back out', async () => {
+  it('building click opens the detail; Escape returns to the district', async () => {
     okBridge()
     renderLens()
-    const product = await screen.findByTestId('atlas-tile-41e27adf-afd7-81d4-ace0-e8b8ff9e9110')
-    fireEvent.click(product)
+    await screen.findByTestId('atlas-label-product')
+    clickLabel('atlas-label-product')
+    fireEvent.click(screen.getByTestId(`atlas-building-${VOUCHING_ID}`))
     const dialog = await screen.findByTestId('atlas-detail-card')
-    expect(dialog.getAttribute('aria-label')).toBe('Product flows')
-    expect(dialog.textContent).toContain('Nearly ready')
-    expect(dialog.textContent).toContain('bubbles, Aish')
-    expect(dialog.textContent).toContain('65 screens across 9 flows')
-    expect(dialog.textContent).toContain('Draw the check-out flow')
-    expect(dialog.textContent).toContain('About 65 screens across 9 flows')
-    expect(dialog.textContent).toContain('The after-visit check-out flow')
-    expect(dialog.textContent).toContain('Figma beta v3')
+    expect(dialog.getAttribute('aria-label')).toBe('Vouching and check-out')
+    expect(dialog.textContent).toContain('Waiting on decisions')
+    expect(dialog.textContent).toContain('No final call on Nov 20')
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => {
       expect(screen.queryByTestId('atlas-detail-card')).toBeNull()
     })
+    /* Back in the district, not on the table. */
+    expect(screen.getByTestId('atlas-label-part-41e27adf-afd7-818b-b90e-dffb6fed36c2')).toBeDefined()
+    expect(screen.getByTestId('atlas-crumb').textContent).toContain('Product')
+  })
+
+  it('hovering a building lights its dependency chain', () => {
+    renderLens()
+    clickLabel('atlas-label-product')
+    const product = screen.getByTestId(`atlas-building-${PRODUCT_ID}`)
+    fireEvent.mouseEnter(product)
+    expect(screen.getByTestId('atlas-view').className).toContain('has-hover')
+    /* Chain lights; unrelated buildings in the same district dim. */
+    expect(screen.getByTestId(`atlas-building-${PRODUCT_ID}`).className).toContain('is-chain')
+    fireEvent.mouseLeave(product)
+    expect(screen.getByTestId('atlas-view').className).not.toContain('has-hover')
   })
 
   it('opens the row url in Notion from the detail', async () => {
@@ -137,26 +157,28 @@ describe('AtlasLens', () => {
       return Promise.reject(new Error(`unexpected method ${method}`))
     })
     renderLens()
-    const product = await screen.findByTestId('atlas-tile-41e27adf-afd7-81d4-ace0-e8b8ff9e9110')
-    fireEvent.click(product)
+    await screen.findByTestId('atlas-label-product')
+    clickLabel('atlas-label-product')
+    fireEvent.click(screen.getByTestId(`atlas-building-${VOUCHING_ID}`))
     await screen.findByTestId('atlas-detail-card')
     fireEvent.click(screen.getByRole('button', { name: 'Open in Notion' }))
     expect(openExternal).toHaveBeenCalledWith(
-      'https://app.notion.com/41e27adfafd781d4ace0e8b8ff9e9110'
+      'https://app.notion.com/41e27adfafd7818bb90edffb6fed36c2'
     )
   })
 
   it('clicking outside or Back closes the detail', async () => {
     okBridge()
     renderLens()
-    const product = await screen.findByTestId('atlas-tile-41e27adf-afd7-81d4-ace0-e8b8ff9e9110')
-    fireEvent.click(product)
+    await screen.findByTestId('atlas-label-product')
+    clickLabel('atlas-label-product')
+    fireEvent.click(screen.getByTestId(`atlas-building-${VOUCHING_ID}`))
     await screen.findByTestId('atlas-detail-card')
     fireEvent.mouseDown(screen.getByTestId('atlas-detail'))
     await waitFor(() => {
       expect(screen.queryByTestId('atlas-detail-card')).toBeNull()
     })
-    fireEvent.click(product)
+    fireEvent.click(screen.getByTestId(`atlas-building-${VOUCHING_ID}`))
     await screen.findByTestId('atlas-detail-card')
     fireEvent.click(screen.getByRole('button', { name: 'Back to map' }))
     await waitFor(() => {
@@ -164,18 +186,34 @@ describe('AtlasLens', () => {
     })
   })
 
-  it('tiles are keyboard-focusable and Enter zooms', async () => {
-    okBridge()
+  it('districts and buildings are keyboard-focusable', () => {
     renderLens()
-    const product = await screen.findByTestId('atlas-tile-41e27adf-afd7-81d4-ace0-e8b8ff9e9110')
+    const product = screen.getByTestId('atlas-district-product')
     expect(product.tagName).toBe('BUTTON')
     product.focus()
     expect(document.activeElement).toBe(product)
     fireEvent.click(product)
-    await screen.findByTestId('atlas-detail-card')
+    const vouching = screen.getByTestId(`atlas-building-${VOUCHING_ID}`)
+    expect(vouching.tagName).toBe('BUTTON')
   })
 
-  it('shows one line with no tiles when Notion is signed out', async () => {
+  it('warns and trickles when no row carries activity', async () => {
+    const rows = ATLAS_FIXTURES.map(({ lastEditedTime: _dropped, ...row }) => row)
+    setBridge((method) => {
+      if (method === 'notion.queryDataSource') {
+        const result: NotionQueryDataSourceResult = { status: 'ok', rows }
+        return Promise.resolve(result)
+      }
+      return Promise.reject(new Error(`unexpected method ${method}`))
+    })
+    renderLens()
+    await screen.findByTestId('atlas-district-product')
+    expect(screen.getByText('activity unknown')).toBeDefined()
+    /* Every road runs the slow default trickle: one particle each. */
+    expect(document.querySelectorAll('[data-road="Strategy>Product"]').length).toBe(1)
+  })
+
+  it('shows one line with no districts when Notion is signed out', async () => {
     setBridge((method) => {
       if (method === 'notion.queryDataSource') {
         const result: NotionQueryDataSourceResult = { status: 'signed_out', rows: [] }
@@ -185,21 +223,21 @@ describe('AtlasLens', () => {
     })
     renderLens()
     expect(await screen.findByLabelText('Atlas needs Notion sign-in')).toBeDefined()
-    expect(document.querySelectorAll('[data-testid^="atlas-tile-"]')).toHaveLength(0)
+    expect(document.querySelectorAll('[data-testid^="atlas-district-"]')).toHaveLength(0)
   })
 
   it('shows one line when the helper is unreachable', async () => {
     setBridge(() => Promise.reject(new Error('down')))
     renderLens()
     expect(await screen.findByLabelText('Atlas is unreachable')).toBeDefined()
-    expect(document.querySelectorAll('[data-testid^="atlas-tile-"]')).toHaveLength(0)
+    expect(document.querySelectorAll('[data-testid^="atlas-district-"]')).toHaveLength(0)
   })
 
   it('stays quiet while loading', () => {
     setBridge(() => new Promise<unknown>(() => {}))
     renderLens()
     expect(screen.getByLabelText('Loading Atlas')).toBeDefined()
-    expect(document.querySelectorAll('[data-testid^="atlas-tile-"]')).toHaveLength(0)
+    expect(document.querySelectorAll('[data-testid^="atlas-district-"]')).toHaveLength(0)
   })
 
   it('keeps its styles token-bound: no raw hex, rgba or font-size in the lens CSS', () => {
@@ -212,105 +250,49 @@ describe('AtlasLens', () => {
     expect(css).not.toMatch(/font-size/)
   })
 
-  it('wraps names and one-liners instead of truncating them', () => {
-    const css = readFileSync(
-      join(process.cwd(), 'apps/desktop/src/renderer/src/lenses/atlas/AtlasLens.css'),
-      'utf8'
-    )
-    /* One shared clamp rule covers name, glance and next. */
-    const clampRules = css.match(/-webkit-line-clamp:\s*2/g) ?? []
-    expect(clampRules).toHaveLength(1)
-    /* The launch label alone may ellipsize — it is one short config
-     * string, not row text. */
-    const nowrapRules = css.match(/white-space:\s*nowrap/g) ?? []
-    expect(nowrapRules).toHaveLength(1)
-    const ellipsisRules = css.match(/text-overflow:\s*ellipsis/g) ?? []
-    expect(ellipsisRules).toHaveLength(1)
-  })
-
-  it('gives arrowheads to normal, critical and hover edges', () => {
+  it('opens one district at rest with mokiAtlasArea', async () => {
+    okBridge()
+    window.history.replaceState({}, '', '/?mokiAtlasArea=Product')
     renderLens()
-    const svg = screen.getByTestId('atlas-edges')
-    for (const id of ['atlas-arrow', 'atlas-arrow-critical', 'atlas-arrow-hot']) {
-      expect(svg.querySelector(`marker#${id}`)).not.toBeNull()
-    }
+    await waitFor(() => {
+      expect(screen.getByTestId('atlas-crumb').textContent).toContain('Product')
+    })
+    expect(screen.getByTestId(`atlas-label-part-${PRODUCT_ID}`)).toBeDefined()
   })
 
-  it('keeps critical and hover edges visually distinct', () => {
-    const css = readFileSync(
-      join(process.cwd(), 'apps/desktop/src/renderer/src/lenses/atlas/AtlasLens.css'),
-      'utf8'
-    )
-    const critical = css.match(/\.moki-atlas-edge--critical\s*\{([^}]*)\}/)?.[1] ?? ''
-    const hot = css.match(/\.moki-atlas-edge--hot\s*\{([^}]*)\}/)?.[1] ?? ''
-    expect(critical).toMatch(/stroke-width:\s*3/)
-    expect(hot).toMatch(/stroke-width:\s*2\.5/)
-    /* Different hues, different markers. */
-    const strokeOf = (rule: string): string | null =>
-      rule.match(/stroke:\s*([^;]+);/)?.[1].trim() ?? null
-    expect(strokeOf(critical)).not.toBe(strokeOf(hot))
-    expect(critical).toContain('url(#atlas-arrow-critical)')
-    expect(hot).toContain('url(#atlas-arrow-hot)')
-  })
-
-  it('keeps off-chain critical edges legible while hovering', () => {
-    const css = readFileSync(
-      join(process.cwd(), 'apps/desktop/src/renderer/src/lenses/atlas/AtlasLens.css'),
-      'utf8'
-    )
-    const hoverCritical =
-      /\.moki-atlas-view\.has-hover\s+\.moki-atlas-edge--critical/
-    const notHot = /:not\(\.moki-atlas-edge--hot\)\s*\{([^}]*)\}/
-    const pattern = new RegExp(hoverCritical.source + notHot.source)
-    const floor = css.match(pattern)?.[1]
-    expect(floor).toBeDefined()
-    const opacity = floor?.match(/opacity:\s*([0-9.]+)/)?.[1]
-    expect(Number(opacity)).toBeGreaterThanOrEqual(0.5)
-  })
-
-  it('opens one tile at rest with mokiAtlasDetail', async () => {
+  it('opens one part at rest with mokiAtlasDetail', async () => {
     okBridge()
     window.history.replaceState({}, '', `/?mokiAtlasDetail=${PRODUCT_ID}`)
     renderLens()
     const dialog = await screen.findByTestId('atlas-detail-card')
     expect(dialog.getAttribute('aria-label')).toBe('Product flows')
+    /* The detail rests over its district. */
+    expect(screen.getByTestId('atlas-crumb').textContent).toContain('Product')
   })
 
   it('lights one chain at rest with mokiAtlasHover', async () => {
     okBridge()
     window.history.replaceState({}, '', `/?mokiAtlasHover=${PRODUCT_ID}`)
     renderLens()
-    await screen.findByTestId(`atlas-tile-${PRODUCT_ID}`)
-    expect(screen.getByTestId('atlas-view').className).toContain('has-hover')
-    expect(screen.getByTestId(`atlas-tile-${VOUCHING_ID}`).className).toContain('is-chain')
-    expect(screen.getByTestId(`atlas-tile-${SUPPORT_ID}`).className).toContain('is-chain')
+    await waitFor(() => {
+      expect(screen.getByTestId('atlas-label-product').className).toContain('is-chain')
+    })
   })
 
-  it('warns and stays closed for an unknown capture id', async () => {
+  it('warns and stays shut for unknown capture ids', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
       okBridge()
-      window.history.replaceState({}, '', '/?mokiAtlasDetail=nope')
+      window.history.replaceState({}, '', '/?mokiAtlasArea=nope&mokiAtlasDetail=nope')
       renderLens()
-      await screen.findByTestId(`atlas-tile-${PRODUCT_ID}`)
+      await screen.findByTestId('atlas-district-product')
       await waitFor(() => {
-        expect(warn).toHaveBeenCalledWith(expect.stringContaining('mokiAtlasDetail'))
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('mokiAtlasArea'))
       })
+      expect(screen.queryByTestId('atlas-crumb')).toBeNull()
       expect(screen.queryByTestId('atlas-detail-card')).toBeNull()
     } finally {
       warn.mockRestore()
     }
-  })
-})
-
-describe('fitScale', () => {
-  it('shrinks to fit, grows to the cap, never below zero area', () => {
-    /* Zero box (unmeasured): identity. */
-    expect(fitScale({ w: 0, h: 0 }, 1200, 680)).toBe(1)
-    /* Narrow window: shrink. */
-    expect(fitScale({ w: 600, h: 800 }, 1200, 680)).toBeCloseTo(0.5)
-    /* Wide window: grow, capped at the max. */
-    expect(fitScale({ w: 3600, h: 2040 }, 1200, 680)).toBe(1.5)
-    expect(fitScale({ w: 1320, h: 748 }, 1200, 680)).toBeCloseTo(1.1)
   })
 })

@@ -249,11 +249,21 @@ public struct NotionRow: Codable, Sendable, Equatable {
     public var id: String
     public var url: String
     public var properties: [String: NotionPropertyValue]
+    /// ISO8601 `last_edited_time` straight from the API (REST only — the
+    /// hosted-MCP query has no last-edited column, so that path leaves it
+    /// nil). Powers the Atlas lens's road activity.
+    public var lastEditedTime: String?
 
-    public init(id: String, url: String, properties: [String: NotionPropertyValue]) {
+    public init(
+        id: String,
+        url: String,
+        properties: [String: NotionPropertyValue],
+        lastEditedTime: String? = nil
+    ) {
         self.id = id
         self.url = url
         self.properties = properties
+        self.lastEditedTime = lastEditedTime
     }
 }
 

@@ -1,7 +1,8 @@
-/* Atlas lens: a mission-control map over a Notion database. Tiles are
- * absolutely positioned in a fixed design space the lens scales to fit —
- * one screen, no scrolling. Status reads from the whole tile's tint, not
- * a dot. All colour comes from ui/tokens.css. */
+/* Atlas lens: a holographic city over a Notion database. One tilted plane
+ * (CSS 3D) carries glowing district slabs, extruded buildings and roads
+ * with live traffic. Every word floats above the board in the label
+ * overlay — screen-aligned, head-on — with a leader dropping to its
+ * anchor. Dark only, all colour from ui/tokens.css. */
 
 .moki-atlas-lens {
   flex: 1;
@@ -26,6 +27,12 @@
   margin: 0;
 }
 
+.moki-atlas-crumb {
+  display: flex;
+  align-items: center;
+  gap: var(--moki-space-8);
+}
+
 .moki-atlas-notice {
   display: flex;
   align-items: center;
@@ -40,205 +47,504 @@
   overflow: hidden;
 }
 
-.moki-atlas-inner {
+/* The table: a perspective stage for the tilted plane. */
+.moki-atlas-table {
   position: absolute;
-  transform-origin: top left;
+  inset: 0;
+  perspective: 1100px;
+  background: var(--moki-atlas-table);
+  border: var(--moki-glass-edge);
+  border-radius: var(--moki-radius-card);
+  overflow: hidden;
 }
 
-.moki-atlas-edges {
+/* The plane: tilted like a situation table, glowing grid, slow scan.
+ * Zooming centres the open district — the camera flies to it. */
+.moki-atlas-plane {
   position: absolute;
-  left: 0;
+  inset: 0;
+  transform: rotateX(54deg) scale(1);
+  transform-style: preserve-3d;
+  transition: transform 600ms ease;
+}
+
+.moki-atlas-grid {
+  position: absolute;
+  inset: -20%;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      var(--moki-atlas-grid) 0,
+      var(--moki-atlas-grid) 1px,
+      transparent 1px,
+      transparent 44px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      var(--moki-atlas-grid) 0,
+      var(--moki-atlas-grid) 1px,
+      transparent 1px,
+      transparent 44px
+    );
+  mask-image: radial-gradient(closest-side, black 55%, transparent 100%);
+  -webkit-mask-image: radial-gradient(closest-side, black 55%, transparent 100%);
+}
+
+/* Slow scan wash drifting across the table. */
+.moki-atlas-scan {
+  position: absolute;
+  left: -20%;
+  right: -20%;
   top: 0;
+  height: 18%;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    var(--moki-atlas-scan),
+    transparent
+  );
+  animation: moki-atlas-scan 9s ease-in-out infinite alternate;
+}
+
+@keyframes moki-atlas-scan {
+  from {
+    transform: translateY(-40%);
+  }
+  to {
+    transform: translateY(560%);
+  }
+}
+
+/* District slab: a glowing platform per form. Textless on the board —
+ * the name floats above in the label overlay. */
+.city-district {
+  --atlas-color: var(--moki-color-faint);
+  position: absolute;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+}
+
+.city-district--early {
+  --atlas-color: var(--moki-atlas-early-border);
+}
+
+.city-district--progress {
+  --atlas-color: var(--moki-atlas-progress-border);
+}
+
+.city-district--nearly {
+  --atlas-color: var(--moki-atlas-nearly-border);
+}
+
+.city-district--parked {
+  --atlas-color: var(--moki-atlas-parked-border);
+}
+
+.city-district--notStarted {
+  --atlas-color: var(--moki-color-faint);
+}
+
+.city-district--done {
+  --atlas-color: var(--moki-atlas-done-border);
+}
+
+.city-district:hover {
+  filter: brightness(1.15);
+}
+
+.city-district:focus-visible {
+  outline: 2px solid var(--moki-accent-cyan);
+  outline-offset: 4px;
+}
+
+.city-district.is-dim {
+  opacity: 0.12;
+  filter: blur(3px);
+}
+
+.city-slab {
+  display: block;
+  border-radius: 20px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--atlas-color) 26%, transparent),
+    color-mix(in srgb, var(--atlas-color) 7%, transparent)
+  );
+  border: 1px solid color-mix(in srgb, var(--atlas-color) 55%, transparent);
+  box-shadow:
+    0 0 18px color-mix(in srgb, var(--atlas-color) 35%, transparent),
+    inset 0 0 24px color-mix(in srgb, var(--atlas-color) 14%, transparent);
+}
+
+.city-district--tower .city-slab {
+  width: 124px;
+  height: 96px;
+}
+
+.city-district--cluster .city-slab {
+  width: 168px;
+  height: 130px;
+}
+
+.city-district--factory .city-slab {
+  width: 150px;
+  height: 96px;
+}
+
+.city-district--houses .city-slab {
+  width: 154px;
+  height: 118px;
+}
+
+/* The compound is a walled courtyard: a glowing wall ring. */
+.city-district--compound .city-slab {
+  width: 163px;
+  height: 118px;
+  outline: 2px solid color-mix(in srgb, var(--atlas-color) 65%, transparent);
+  outline-offset: 6px;
+  box-shadow:
+    0 0 22px color-mix(in srgb, var(--atlas-color) 40%, transparent),
+    inset 0 0 24px color-mix(in srgb, var(--atlas-color) 14%, transparent);
+}
+
+.city-district.is-chain .city-slab {
+  border-color: var(--moki-atlas-edge-hot);
+  box-shadow:
+    0 0 22px color-mix(in srgb, var(--moki-atlas-edge-hot) 55%, transparent),
+    inset 0 0 24px color-mix(in srgb, var(--moki-atlas-edge-hot) 20%, transparent);
+}
+
+/* Buildings: extruded CSS boxes standing on the board. */
+.city-building {
+  --atlas-color: var(--moki-color-faint);
+  position: absolute;
+  width: var(--w);
+  height: var(--d);
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  transform-style: preserve-3d;
+}
+
+.city-building--early {
+  --atlas-color: var(--moki-atlas-early-border);
+}
+
+.city-building--progress {
+  --atlas-color: var(--moki-atlas-progress-border);
+}
+
+.city-building--nearly {
+  --atlas-color: var(--moki-atlas-nearly-border);
+}
+
+.city-building--parked {
+  --atlas-color: var(--moki-atlas-parked-border);
+}
+
+.city-building--notStarted {
+  --atlas-color: var(--moki-color-faint);
+}
+
+.city-building--done {
+  --atlas-color: var(--moki-atlas-done-border);
+}
+
+.city-building:focus-visible {
+  outline: 2px solid var(--moki-accent-cyan);
+  outline-offset: 4px;
+}
+
+.city-building:hover {
+  filter: brightness(1.15);
+}
+
+.city-building.is-dim {
+  opacity: 0.35;
+}
+
+.city-building.is-far {
+  opacity: 0.1;
+  filter: blur(3px);
+}
+
+.city-building.is-blocked {
+  filter: brightness(0.55);
+}
+
+.city-building.is-chain {
+  filter: brightness(1.25);
+}
+
+.city-box {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform-style: preserve-3d;
+}
+
+.city-face {
+  position: absolute;
+  display: block;
+  background: color-mix(in srgb, var(--atlas-color) 60%, transparent);
+}
+
+.city-top {
+  inset: 0;
+  transform: translateZ(var(--h));
+  background: color-mix(in srgb, var(--atlas-color) 82%, white);
+  border: 1px solid color-mix(in srgb, var(--atlas-color) 90%, white);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--atlas-color) 60%, transparent);
+}
+
+.city-south {
+  left: 0;
+  top: 100%;
+  width: var(--w);
+  height: var(--h);
+  transform-origin: top;
+  transform: rotateX(90deg);
+  background: color-mix(in srgb, var(--atlas-color) 45%, black);
+}
+
+.city-east {
+  left: 100%;
+  top: 0;
+  width: var(--d);
+  height: var(--h);
+  transform-origin: left;
+  transform: rotateY(-90deg);
+  background: color-mix(in srgb, var(--atlas-color) 32%, black);
+}
+
+/* Not started: a hollow dashed wireframe, waiting to be built. */
+.city-building--notStarted .city-top,
+.city-building--notStarted .city-south,
+.city-building--notStarted .city-east {
+  background: transparent;
+  box-shadow: none;
+}
+
+.city-building--notStarted .city-top {
+  border: 1px dashed var(--atlas-color);
+}
+
+/* Houses get a lighter roof cap. */
+.city-roof {
+  position: absolute;
+  left: 19%;
+  top: 19%;
+  width: 62%;
+  height: 62%;
+  display: block;
+  transform: translateZ(calc(var(--h) + 8px));
+  background: color-mix(in srgb, var(--atlas-color) 88%, white);
+  border: 1px solid color-mix(in srgb, var(--atlas-color) 90%, white);
+}
+
+/* Parked parts carry a slow amber beacon on top. */
+.city-beacon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin: -4px;
+  border-radius: 50%;
+  display: block;
+  transform: translateZ(calc(var(--h) + 10px));
+  background: var(--moki-accent-amber);
+  box-shadow: 0 0 10px var(--moki-accent-amber);
+  animation: moki-atlas-beacon 2s ease-in-out infinite;
+}
+
+@keyframes moki-atlas-beacon {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Roads: glowing paths between districts, traffic flowing
+ * dependency → dependent. Critical roads run wider. */
+.city-roads {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   overflow: visible;
 }
 
-.moki-atlas-edge {
+.city-road {
   fill: none;
-  stroke: var(--moki-atlas-edge);
-  stroke-width: 1.5;
-  marker-end: url(#atlas-arrow);
+  stroke: var(--moki-atlas-road);
+  stroke-width: 2.2;
+  filter: drop-shadow(0 0 5px var(--moki-atlas-road));
   transition: opacity 120ms ease-out;
 }
 
-.moki-atlas-arrowhead {
-  fill: var(--moki-atlas-edge);
+.city-road--still {
+  opacity: 0.4;
 }
 
-.moki-atlas-arrowhead--critical {
-  fill: var(--moki-atlas-edge-critical);
+.city-road--trickle {
+  opacity: 0.5;
 }
 
-.moki-atlas-arrowhead--hot {
-  fill: var(--moki-atlas-edge-hot);
+.city-road--steady {
+  opacity: 0.85;
 }
 
-/* Critical path: thicker and brighter at rest — a different signal from
- * the hover highlight, so the two never read as one. */
-.moki-atlas-edge--critical {
-  stroke: var(--moki-atlas-edge-critical);
-  stroke-width: 3;
-  opacity: 0.95;
-  marker-end: url(#atlas-arrow-critical);
-}
-
-.moki-atlas-edge--hot {
-  stroke: var(--moki-atlas-edge-hot);
-  stroke-width: 2.5;
+.city-road--busy {
   opacity: 1;
-  marker-end: url(#atlas-arrow-hot);
 }
 
-/* Hovering a tile lights its dependency chain; the rest of the map steps
- * back. Off-chain critical edges keep a legibility floor — they never
- * fade to the baseline. */
-.moki-atlas-view.has-hover .moki-atlas-edge:not(.moki-atlas-edge--hot):not(.moki-atlas-edge--critical) {
+.city-road.is-critical {
+  stroke: var(--moki-atlas-edge-critical);
+  stroke-width: 3.8;
+  filter: drop-shadow(0 0 8px var(--moki-atlas-edge-critical));
+}
+
+.city-road.is-hot {
+  stroke: var(--moki-atlas-edge-hot);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 7px var(--moki-atlas-edge-hot));
+}
+
+.city-road.is-dashed {
+  stroke-dasharray: 3 3;
+}
+
+.moki-atlas-view.has-hover .city-road:not(.is-hot) {
   opacity: 0.2;
 }
 
-.moki-atlas-view.has-hover .moki-atlas-edge--critical:not(.moki-atlas-edge--hot) {
-  opacity: 0.65;
+.city-particle {
+  fill: var(--moki-accent-cyan);
+  opacity: 0.9;
 }
 
-/* Tile: a native button reset to a status-tinted card. The tint carries
- * the bucket — fill and border from the token pair, so blocked and
- * hover-fade only step the tint back while text stays full-opacity. */
-.moki-atlas-tile {
-  --atlas-fill: var(--moki-quiet-fill);
-  --atlas-border: var(--moki-divider-line);
+/* Floating labels: screen-aligned chips hovering above the board, each
+ * with a leader dropping to its anchor. Glide with the camera. */
+.atlas-labels {
   position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.atlas-label {
+  position: absolute;
+  transform: translate(-50%, 0);
+  transition:
+    left 600ms ease,
+    top 600ms ease,
+    opacity 120ms ease-out;
+}
+
+.atlas-label.is-dim {
+  opacity: 0.35;
+}
+
+.atlas-chip {
+  position: absolute;
+  bottom: var(--lift, 14px);
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  align-items: center;
   gap: var(--moki-space-2);
-  padding: var(--moki-space-8) var(--moki-space-12);
-  padding-right: var(--moki-space-24);
+  max-width: 220px;
+  padding: var(--moki-space-4) var(--moki-space-12);
   box-sizing: border-box;
-  text-align: left;
+  text-align: center;
   font: inherit;
   color: inherit;
-  background: var(--atlas-fill);
-  border: 1px solid var(--atlas-border);
-  border-radius: var(--moki-radius-card);
+  background: var(--moki-glass-fill);
+  border: var(--moki-glass-edge);
+  border-radius: var(--moki-radius-pill);
   backdrop-filter: blur(var(--moki-glass-blur));
   -webkit-backdrop-filter: blur(var(--moki-glass-blur));
-  box-shadow: var(--moki-glass-shadow);
+  box-shadow:
+    var(--moki-glass-shadow),
+    0 0 14px color-mix(in srgb, var(--moki-accent-cyan) 25%, transparent);
+  text-shadow: 0 0 12px var(--moki-atlas-glow);
+  white-space: nowrap;
+}
+
+.atlas-chip.is-clickable {
   cursor: pointer;
-  overflow: hidden;
-  transition:
-    background-color 120ms ease-out,
-    border-color 120ms ease-out;
+  pointer-events: auto;
 }
 
-.moki-atlas-tile--early {
-  --atlas-fill: var(--moki-atlas-early-fill);
-  --atlas-border: var(--moki-atlas-early-border);
+.atlas-chip--wrap {
+  white-space: normal;
+  width: 200px;
 }
 
-.moki-atlas-tile--progress {
-  --atlas-fill: var(--moki-atlas-progress-fill);
-  --atlas-border: var(--moki-atlas-progress-border);
+.atlas-chip.is-clickable:hover {
+  filter: brightness(1.15);
 }
 
-.moki-atlas-tile--nearly {
-  --atlas-fill: var(--moki-atlas-nearly-fill);
-  --atlas-border: var(--moki-atlas-nearly-border);
-}
-
-.moki-atlas-tile--parked {
-  --atlas-fill: var(--moki-atlas-parked-fill);
-  --atlas-border: var(--moki-atlas-parked-border);
-}
-
-.moki-atlas-tile--done {
-  --atlas-fill: var(--moki-atlas-done-fill);
-  --atlas-border: var(--moki-atlas-done-border);
-}
-
-/* Not started: hollow dashed outline so the gaps stand out. */
-.moki-atlas-tile--notStarted {
-  --atlas-fill: transparent;
-  --atlas-border: var(--moki-divider-line);
-  border-style: dashed;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-.moki-atlas-tile:hover {
-  filter: brightness(1.12);
-}
-
-.moki-atlas-tile:focus-visible {
+.atlas-chip.is-clickable:focus-visible {
   outline: 2px solid var(--moki-accent-cyan);
   outline-offset: 2px;
 }
 
-/* Blocked tiles step only the tint back — text stays readable and the
- * hue stays recognisable. Off-chain tiles fade the same way on hover. */
-.moki-atlas-tile--blocked,
-.moki-atlas-view.has-hover .moki-atlas-tile:not(.is-chain) {
-  background: color-mix(in srgb, var(--atlas-fill) 45%, transparent);
-  border-color: color-mix(in srgb, var(--atlas-border) 45%, transparent);
+.atlas-label.is-chain .atlas-chip {
+  border-color: var(--moki-atlas-edge-hot);
 }
 
-.moki-atlas-view.has-hover .moki-atlas-tile.is-chain {
-  background: var(--atlas-fill);
-  border-color: var(--atlas-border);
+/* The decision badge: a small glowing count chip, the table's
+ * glanceable number. Hidden when the district waits on nothing. */
+.atlas-badge {
+  background: var(--moki-accent-amber);
+  color: var(--moki-badge-ink);
+  border-radius: var(--moki-radius-pill);
+  padding: 0 var(--moki-space-8);
+  box-shadow: 0 0 12px var(--moki-accent-amber);
 }
 
-/* Name, Glance and Up next each wrap to two lines — never truncated on
- * the fixture graph. */
-.moki-atlas-name,
-.moki-atlas-glance,
-.moki-atlas-next-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.moki-atlas-next {
-  display: flex;
-  align-items: center;
-  gap: var(--moki-space-4);
-  min-width: 0;
-  color: var(--moki-color-faint);
-}
-
-.moki-atlas-owner {
-  position: absolute;
-  right: var(--moki-space-8);
-  bottom: var(--moki-space-8);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--moki-quiet-fill);
-  border: var(--moki-avatar-ring);
-  color: var(--moki-color-muted);
-}
-
-/* Launch: the destination every sink points into. */
-.moki-atlas-launch {
-  align-items: center;
-  justify-content: center;
-  gap: var(--moki-space-4);
-  padding-right: var(--moki-space-12);
-  background: var(--moki-glass-fill);
-  border: 1px solid var(--moki-accent-cyan);
-  cursor: default;
-}
-
-.moki-atlas-launch-label {
-  white-space: nowrap;
+.atlas-label-title,
+.atlas-label-sub {
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 100%;
 }
 
-/* Detail head keeps a small status dot keyed to the same hues. */
+.atlas-leader {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  height: var(--lift, 14px);
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, var(--moki-accent-cyan), transparent);
+}
+
+/* "activity unknown": no row carries an edit stamp. */
+.moki-atlas-activity-note {
+  position: absolute;
+  right: var(--moki-space-12);
+  bottom: var(--moki-space-8);
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* Status dots: colour only — sizing lives on the context. */
 .moki-atlas-dot {
   flex: none;
   width: 8px;
@@ -248,31 +554,37 @@
 
 .moki-atlas-dot--early {
   background: var(--moki-atlas-early-border);
+  color: var(--moki-atlas-early-border);
 }
 
 .moki-atlas-dot--progress {
   background: var(--moki-atlas-progress-border);
+  color: var(--moki-atlas-progress-border);
 }
 
 .moki-atlas-dot--nearly {
   background: var(--moki-atlas-nearly-border);
+  color: var(--moki-atlas-nearly-border);
 }
 
 .moki-atlas-dot--parked {
   background: var(--moki-atlas-parked-border);
+  color: var(--moki-atlas-parked-border);
 }
 
 .moki-atlas-dot--done {
   background: var(--moki-atlas-done-border);
+  color: var(--moki-atlas-done-border);
 }
 
 .moki-atlas-dot--notStarted {
   background: transparent;
+  color: var(--moki-color-faint);
   border: 1px dashed var(--moki-color-faint);
   box-sizing: border-box;
 }
 
-/* Detail: a centred card over a scrim, Escape / outside / back to leave. */
+/* Detail: a centred glass card with a glow edge over the table. */
 .moki-atlas-detail {
   position: absolute;
   inset: 0;
@@ -292,11 +604,13 @@
   box-sizing: border-box;
   padding: var(--moki-space-12) var(--moki-space-24) var(--moki-space-24);
   background: var(--moki-glass-fill);
-  border: var(--moki-glass-edge);
+  border: 1px solid color-mix(in srgb, var(--moki-accent-cyan) 55%, transparent);
   border-radius: var(--moki-radius-card);
   backdrop-filter: blur(var(--moki-popover-blur));
   -webkit-backdrop-filter: blur(var(--moki-popover-blur));
-  box-shadow: var(--moki-popover-shadow);
+  box-shadow:
+    var(--moki-popover-shadow),
+    0 0 28px color-mix(in srgb, var(--moki-accent-cyan) 28%, transparent);
   animation: moki-atlas-fade 140ms ease-out;
 }
 
@@ -370,9 +684,21 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .moki-atlas-edge,
-  .moki-atlas-tile {
+  .moki-atlas-scan,
+  .city-beacon {
+    animation: none;
+  }
+
+  .moki-atlas-plane,
+  .city-road,
+  .city-district,
+  .city-building,
+  .atlas-label {
     transition: none;
+  }
+
+  .city-particle {
+    display: none;
   }
 
   .moki-atlas-detail-card {

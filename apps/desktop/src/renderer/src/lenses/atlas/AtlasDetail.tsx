@@ -3,51 +3,20 @@ import { Icon, IconButton, QuietButton, Text } from '../../ui'
 import { getBridge } from '../../rpc/bridge'
 import type { AtlasTile as Tile } from './atlasModel'
 
-/* Zoomed tile detail: name, status, owner, Glance, Up next, then the
- * Now/Left/Source rows and an Open in Notion action. The card grows from
- * the tile (originRect from the lens) with a quick scale-in.
- *
- * Hand-rolled overlay, not ui/Peek: the scrim must stay inside
- * .moki-atlas-view so the map stays visible around the card — the lens
- * zooms into a tile and all the way back out, never leaving the map. */
+/* One part's detail: status, owner, Glance, Up next, then the Now / Left /
+ * Source rows and an Open in Notion action. A glass card with a glow edge
+ * over the table — Escape, outside or back returns to the area. */
 
 export function AtlasDetail({
   tile,
-  originRect,
   onClose
 }: {
   tile: Tile
-  /** Tile box in viewport coordinates — the card grows out of it. */
-  originRect: { x: number; y: number; w: number; h: number } | null
   onClose: () => void
 }): React.JSX.Element {
   const cardRef = useRef<HTMLDivElement | null>(null)
-  const originRectRef = useRef(originRect)
   useEffect(() => {
-    const card = cardRef.current
-    card?.focus()
-    /* Grow from the tile: invert the tile→card delta, then play to
-     * identity. Transform-only, ~150ms. Anything unmeasurable (tests,
-     * no animation engine) keeps the CSS fade. */
-    if (card === null || typeof card.animate !== 'function') return
-    const overlay = card.parentElement
-    const last = card.getBoundingClientRect()
-    const start = originRectRef.current
-    if (overlay === null || last.width === 0 || start === null || start.w === 0) return
-    const base = overlay.getBoundingClientRect()
-    const first = { x: base.x + start.x, y: base.y + start.y, w: start.w, h: start.h }
-    const scaleX = first.w / last.width
-    const scaleY = first.h / last.height
-    const dx = first.x + first.w / 2 - (last.x + last.width / 2)
-    const dy = first.y + first.h / 2 - (last.y + last.height / 2)
-    if (!Number.isFinite(dx + dy + scaleX + scaleY)) return
-    card.animate(
-      [
-        { transform: `translate(${dx}px, ${dy}px) scale(${scaleX}, ${scaleY})`, opacity: 0.35 },
-        { transform: 'none', opacity: 1 }
-      ],
-      { duration: 150, easing: 'ease-out' }
-    )
+    cardRef.current?.focus()
   }, [])
 
   function openInNotion(): void {

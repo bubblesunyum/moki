@@ -57,6 +57,9 @@ All compose; unknown values warn and keep the defaults.
 - `MOKI_ATLAS_HOVER=<row id>` — light that Atlas tile's dependency chain
   at rest, exactly like a hover (composes with `MOKI_LENS=atlas`; unknown
   ids warn and stay unlit).
+- `MOKI_ATLAS_AREA=<area name>` — open that Atlas area at rest, exactly
+  like an area click (composes with `MOKI_LENS=atlas`; unknown names warn
+  and stay shut).
 - `MOKI_FIXTURES=1` — canned mail and accounts, no network, no sign-in, no
   macOS consent prompt. Drop it to see real Gmail.
 - `MOKI_VISIBLE=1` — watch a capture on screen instead of hidden; overrides

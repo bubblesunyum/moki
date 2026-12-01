@@ -304,6 +304,7 @@ struct NotionDataSourceTests {
 
         let first = result.rows[0]
         #expect(first.id == "41e27adf-afd7-81d4-ace0-e8b8ff9e9110")
+        #expect(first.lastEditedTime == nil)
         #expect(first.url == "https://app.notion.com/41e27adfafd781d4ace0e8b8ff9e9110")
         #expect(first.properties["createdTime"] == nil)
         #expect(first.properties["Component"] == .string("Product flows"))
@@ -397,14 +398,17 @@ struct NotionDataSourceTests {
 
     private func restPage(
         id: String = "41e27adf-afd7-81d4-ace0-e8b8ff9e9110",
-        properties: [String: Any]? = nil
+        properties: [String: Any]? = nil,
+        lastEditedTime: String? = "2026-11-20T10:00:00.000Z"
     ) -> [String: Any] {
-        [
+        var page: [String: Any] = [
             "object": "page",
             "id": id,
             "url": "https://app.notion.com/\(id.replacingOccurrences(of: "-", with: ""))",
             "properties": properties ?? [:],
         ]
+        if let lastEditedTime { page["last_edited_time"] = lastEditedTime }
+        return page
     }
 
     private func kitchenSinkProperties() -> [String: Any] {
@@ -538,6 +542,36 @@ struct NotionDataSourceTests {
         #expect(result.rows[1].id == "41e27adf-afd7-818b-b90e-dffb6fed36c2")
     }
 
+    @Test func restMapsLastEditedTimeAndDefaultsToNil() async throws {
+        let store = InMemorySecretStore()
+        try store.write(
+            "ntn_live", service: MokiKeychainIDs.service,
+            account: MokiKeychainIDs.notionTokenAccount)
+        NotionDataSourceStubURLProtocol.setHandler { request in
+            (
+                notionDataSourceHTTPResponse(url: request.url!, status: 200),
+                notionDataSourceJSONData([
+                    "object": "list",
+                    "results": [
+                        self.restPage(lastEditedTime: "2026-11-20T10:00:00.000Z"),
+                        self.restPage(
+                            id: "41e27adf-afd7-818b-b90e-dffb6fed36c2",
+                            lastEditedTime: nil),
+                    ],
+                    "next_cursor": NSNull(), "has_more": false,
+                ])
+            )
+        }
+        defer { NotionDataSourceStubURLProtocol.clear() }
+
+        let result = try await makeNotionDataSourceRESTService(
+            secrets: store, session: makeNotionDataSourceStubSession()
+        ).queryDataSource(dataSourceId: notionDataSourceTestID)
+        #expect(result.rows.count == 2)
+        #expect(result.rows[0].lastEditedTime == "2026-11-20T10:00:00.000Z")
+        #expect(result.rows[1].lastEditedTime == nil)
+    }
+
     @Test func restCapsPaginationAtFivePages() async throws {
         let store = InMemorySecretStore()
         try store.write(
@@ -665,6 +699,8 @@ struct NotionDataSourceTests {
                     "41e27adf-afd7-81c6-85d7-d0351b048e3a",
                 ]))
         #expect(build.properties["Order"] == .number(6))
+        #expect(build.properties["Area"] == .string("Engineering"))
+        #expect(build.lastEditedTime != nil)
         #expect(build.url == "https://app.notion.com/41e27adfafd781108614f74cc0e04e1f")
         await NotionFixtureAuthState.shared.reset()
     }

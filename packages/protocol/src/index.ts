@@ -176,6 +176,9 @@ export interface NotionRow {
   id: string
   url: string
   properties: Record<string, NotionPropertyValue>
+  /** ISO8601 last edit of the row's page, when the source reports it
+   * (REST does; the hosted-MCP query does not). Drives Atlas activity. */
+  lastEditedTime?: string | null
 }
 
 export interface NotionQueryDataSourceParams {
