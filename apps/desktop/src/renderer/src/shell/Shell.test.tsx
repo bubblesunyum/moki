@@ -138,6 +138,7 @@ describe('Shell', () => {
   const PANES_BY_TITLE: Record<string, readonly string[]> = {
     Messages: ['messages-list-pane', 'messages-thread-pane'],
     Day: ['day-lens'],
+    Atlas: ['atlas-lens'],
     Docs: ['docs-preview-pane', 'docs-nav-all']
   }
   it.each(

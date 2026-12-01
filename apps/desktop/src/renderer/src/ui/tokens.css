@@ -121,6 +121,27 @@
   --moki-doc-craft-pink: #ff52ff;
   --moki-doc-craft-blue: #007cff;
   --moki-doc-craft-navy: #09377b;
+
+  /* Atlas lens status hues (lenses/atlas): the whole tile tints by bucket
+   * so status reads at a glance — progress brightens toward ready
+   * (early → progress → nearly), parked holds amber, done holds mint.
+   * notStarted stays hollow and reuses the hairline, needing no tokens.
+   * Blocked/hover-fade states derive from these pairs with color-mix, so
+   * text stays full-opacity while the hue steps back. */
+  --moki-atlas-early-fill: rgba(43, 127, 143, 0.2);
+  --moki-atlas-early-border: rgba(70, 184, 207, 0.55);
+  --moki-atlas-progress-fill: rgba(70, 184, 207, 0.24);
+  --moki-atlas-progress-border: rgba(70, 184, 207, 0.75);
+  --moki-atlas-nearly-fill: rgba(61, 232, 255, 0.26);
+  --moki-atlas-nearly-border: rgba(61, 232, 255, 0.9);
+  --moki-atlas-parked-fill: rgba(255, 196, 107, 0.18);
+  --moki-atlas-parked-border: rgba(255, 196, 107, 0.7);
+  --moki-atlas-done-fill: rgba(92, 242, 176, 0.18);
+  --moki-atlas-done-border: rgba(92, 242, 176, 0.7);
+  --moki-atlas-edge: rgba(255, 255, 255, 0.4);
+  --moki-atlas-edge-hot: var(--moki-accent-cyan);
+  --moki-atlas-edge-critical: #bdf3ff;
+  --moki-atlas-hover: rgba(255, 255, 255, 0.42);
 }
 
 /* Window backdrop (brief §1): base gradient + four blurred glows + 12% dim. */

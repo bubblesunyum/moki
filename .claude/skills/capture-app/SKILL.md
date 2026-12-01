@@ -51,6 +51,12 @@ All compose; unknown values warn and keep the defaults.
 - `MOKI_FEED_PEEK=<thread id>` — open that feed thread in the same shared
   peek overlay at rest, exactly like a card click (composes with
   `MOKI_LENS=feed`; unknown ids warn and stay shut, never a blank pane).
+- `MOKI_ATLAS_DETAIL=<row id>` — open that Atlas tile's detail at rest,
+  exactly like a tile click (composes with `MOKI_LENS=atlas`; unknown ids
+  warn and stay shut).
+- `MOKI_ATLAS_HOVER=<row id>` — light that Atlas tile's dependency chain
+  at rest, exactly like a hover (composes with `MOKI_LENS=atlas`; unknown
+  ids warn and stay unlit).
 - `MOKI_FIXTURES=1` — canned mail and accounts, no network, no sign-in, no
   macOS consent prompt. Drop it to see real Gmail.
 - `MOKI_VISIBLE=1` — watch a capture on screen instead of hidden; overrides

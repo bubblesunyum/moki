@@ -13,6 +13,8 @@ export interface CaptureSelection {
   range: string | undefined
   peek: string | undefined
   feedPeek: string | undefined
+  atlasDetail: string | undefined
+  atlasHover: string | undefined
   scrollTo: string | undefined
   feedPages: string | undefined
   feedStatus: string | undefined
@@ -51,6 +53,12 @@ function trimToUndefined(value: string | undefined): string | undefined {
  * at rest, exactly like a card click, once the id resolves against the
  * threads that have arrived (unknown ids warn and stay shut — never a
  * blank pane).
+ * MOKI_ATLAS_DETAIL=<row id> opens that Atlas tile's detail at rest,
+ * exactly like a tile click, once the rows have arrived (unknown ids
+ * warn and stay shut).
+ * MOKI_ATLAS_HOVER=<row id> lights that Atlas tile's dependency chain at
+ * rest, exactly like a hover, once the rows have arrived (unknown ids
+ * warn and stay unlit).
  * Unset behaves exactly as today; unknown values fall back in the renderer
  * with a console warning, never a blank pane. */
 export function captureSelectionFromEnv(env: NodeJS.ProcessEnv = process.env): CaptureSelection {
@@ -66,6 +74,8 @@ export function captureSelectionFromEnv(env: NodeJS.ProcessEnv = process.env): C
     range: trimToUndefined(env['MOKI_DAY_RANGE']),
     peek: trimToUndefined(env['MOKI_DAY_PEEK']),
     feedPeek: trimToUndefined(env['MOKI_FEED_PEEK']),
+    atlasDetail: trimToUndefined(env['MOKI_ATLAS_DETAIL']),
+    atlasHover: trimToUndefined(env['MOKI_ATLAS_HOVER']),
     scrollTo: trimToUndefined(env['MOKI_SCROLL_TO']),
     feedPages: trimToUndefined(env['MOKI_FEED_PAGES']),
     feedStatus: trimToUndefined(env['MOKI_FEED_STATUS'])
@@ -88,6 +98,8 @@ export function withCaptureSelection(url: string, selection: CaptureSelection): 
     selection.range === undefined &&
     selection.peek === undefined &&
     selection.feedPeek === undefined &&
+    selection.atlasDetail === undefined &&
+    selection.atlasHover === undefined &&
     selection.scrollTo === undefined &&
     selection.feedPages === undefined &&
     selection.feedStatus === undefined
@@ -106,6 +118,10 @@ export function withCaptureSelection(url: string, selection: CaptureSelection): 
     if (selection.range !== undefined) parsed.searchParams.set('mokiRange', selection.range)
     if (selection.peek !== undefined) parsed.searchParams.set('mokiPeek', selection.peek)
     if (selection.feedPeek !== undefined) parsed.searchParams.set('mokiFeedPeek', selection.feedPeek)
+    if (selection.atlasDetail !== undefined) {
+      parsed.searchParams.set('mokiAtlasDetail', selection.atlasDetail)
+    }
+    if (selection.atlasHover !== undefined) parsed.searchParams.set('mokiAtlasHover', selection.atlasHover)
     if (selection.scrollTo !== undefined) parsed.searchParams.set('mokiScrollTo', selection.scrollTo)
     if (selection.feedPages !== undefined) parsed.searchParams.set('mokiFeedPages', selection.feedPages)
     if (selection.feedStatus !== undefined) parsed.searchParams.set('mokiFeedStatus', selection.feedStatus)
@@ -130,6 +146,8 @@ export function captureSelectionQuery(selection: CaptureSelection): Record<strin
   if (selection.range !== undefined) query['mokiRange'] = selection.range
   if (selection.peek !== undefined) query['mokiPeek'] = selection.peek
   if (selection.feedPeek !== undefined) query['mokiFeedPeek'] = selection.feedPeek
+  if (selection.atlasDetail !== undefined) query['mokiAtlasDetail'] = selection.atlasDetail
+  if (selection.atlasHover !== undefined) query['mokiAtlasHover'] = selection.atlasHover
   if (selection.scrollTo !== undefined) query['mokiScrollTo'] = selection.scrollTo
   if (selection.feedPages !== undefined) query['mokiFeedPages'] = selection.feedPages
   if (selection.feedStatus !== undefined) query['mokiFeedStatus'] = selection.feedStatus

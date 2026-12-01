@@ -1,5 +1,6 @@
 import { createElement, type ComponentType } from 'react'
 import type { FigmaIconName } from '../ui'
+import { AtlasLens } from './atlas/AtlasLens'
 import { CommerceLens } from './commerce/CommerceLens'
 import { DayLens } from './day/DayLens'
 import { DocsLens } from './docs/DocsLens'
@@ -10,6 +11,7 @@ import { PlaceholderLens } from './PlaceholderLens'
 
 export type LensId =
   | 'day'
+  | 'atlas'
   | 'messages'
   | 'docs'
   | 'tasks'
@@ -49,6 +51,7 @@ const MESSAGES: LensDef = {
 /* Spec order from the brief (§3 lens table). */
 export const LENSES: LensDef[] = [
   { id: 'day', title: 'Day', icon: 'today', Component: DayLens },
+  { id: 'atlas', title: 'Atlas', icon: 'map', Component: AtlasLens },
   MESSAGES,
   { id: 'docs', title: 'Docs', icon: 'notes', Component: DocsLens },
   { id: 'tasks', title: 'Tasks', icon: 'tasks', Component: placeholderLens('Tasks') },
