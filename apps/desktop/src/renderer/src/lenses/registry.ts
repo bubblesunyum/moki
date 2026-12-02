@@ -8,6 +8,7 @@ import { FeedLens } from './feed/FeedLens'
 import { MessagesLens } from './messages/MessagesLens'
 import { NotificationsLens } from './notifications/NotificationsLens'
 import { PlaceholderLens } from './PlaceholderLens'
+import { SwatchesApp } from './swatches/SwatchesApp'
 
 export type LensId =
   | 'day'
@@ -24,6 +25,7 @@ export type LensId =
   | 'places'
   | 'people'
   | 'code'
+  | 'swatches'
 
 export interface LensDef {
   id: LensId
@@ -71,8 +73,17 @@ export const LENSES: LensDef[] = [
   { id: 'code', title: 'Code', icon: 'code', Component: placeholderLens('Code') }
 ]
 
+/* Apps: small tools that aren't views over a source. They route like
+ * lenses but list under their own "Apps" heading in the sidebar. */
+export const APPS: LensDef[] = [
+  { id: 'swatches', title: 'Swatches', icon: 'palette', Component: SwatchesApp }
+]
+
+/* Everything the shell can route to: lenses, then apps. */
+export const ROUTES: LensDef[] = [...LENSES, ...APPS]
+
 export const DEFAULT_LENS_ID: LensId = 'messages'
 
 export function lensById(id: LensId): LensDef {
-  return LENSES.find((lens) => lens.id === id) ?? MESSAGES
+  return ROUTES.find((lens) => lens.id === id) ?? MESSAGES
 }

@@ -225,3 +225,18 @@
 .moki-lens-rail .moki-lens-rail-active {
   color: var(--moki-accent-cyan);
 }
+
+/* Apps section (mok-7we): small tools listed under their own heading,
+ * after the lenses. */
+.moki-app-list {
+  padding-top: var(--moki-space-12);
+}
+
+.moki-sidebar-heading {
+  padding: 0 var(--moki-space-8) var(--moki-space-4);
+}
+
+.moki-rail-gap {
+  height: var(--moki-space-8);
+  flex: none;
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { DEFAULT_LENS_ID, LENSES, type LensId } from '../lenses/registry'
+import { DEFAULT_LENS_ID, ROUTES, type LensId } from '../lenses/registry'
 
 const SIDEBAR_KEY = 'moki.shell.sidebarOpen'
 const INSPECTOR_KEY = 'moki.shell.inspectorOpen'
@@ -59,7 +59,7 @@ function initialLens(): LensId {
   try {
     const raw = new URLSearchParams(window.location.search).get('mokiLens')?.trim().toLowerCase()
     if (raw !== null && raw !== undefined && raw !== '') {
-      if (LENSES.some((lens) => lens.id === raw)) return raw as LensId
+      if (ROUTES.some((lens) => lens.id === raw)) return raw as LensId
       console.warn(`[capture] unknown MOKI_LENS="${raw}", using default lens`)
       return DEFAULT_LENS_ID
     }
@@ -73,7 +73,7 @@ function readLens(): LensId | null {
   try {
     const raw = localStorage.getItem(ACTIVE_LENS_KEY)
     if (raw === null) return null
-    if (LENSES.some((lens) => lens.id === raw)) return raw as LensId
+    if (ROUTES.some((lens) => lens.id === raw)) return raw as LensId
     console.warn(`[shell] unknown stored lens "${raw}", using default lens`)
     return null
   } catch {

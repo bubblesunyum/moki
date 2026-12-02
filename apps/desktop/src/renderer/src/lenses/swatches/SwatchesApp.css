@@ -1,0 +1,125 @@
+/* Swatches app: five full-height colour columns in one rounded card, with
+ * a quiet footer. Swatch colours are data (inline style); every chrome
+ * colour comes from ui/tokens.css. */
+
+.moki-swatches {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--moki-space-12);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--moki-space-12);
+  box-sizing: border-box;
+}
+
+.moki-swatches-row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  border-radius: var(--moki-radius-card);
+  overflow: hidden;
+  box-shadow: var(--moki-glass-shadow);
+}
+
+.moki-swatches-cell {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.moki-swatch {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--moki-space-12);
+  padding: var(--moki-space-24) var(--moki-space-8);
+  transition: background-color 240ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moki-swatch {
+    transition: none;
+  }
+}
+
+.moki-swatch--dark {
+  color: var(--moki-badge-ink);
+}
+
+.moki-swatch--light {
+  color: var(--moki-color-ink);
+}
+
+/* Tools sit quiet until the column is hovered or focused; a locked
+ * swatch always shows its lock so the state is never hidden. */
+.moki-swatch-tools {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moki-space-4);
+}
+
+.moki-swatch-tools .moki-icon-button {
+  color: inherit;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.moki-swatch:hover .moki-swatch-tools .moki-icon-button,
+.moki-swatch:focus-within .moki-swatch-tools .moki-icon-button,
+.moki-swatch-tools .moki-icon-button.moki-swatch-locked {
+  opacity: 1;
+}
+
+.moki-swatch-tools .moki-icon-button:hover {
+  background: var(--moki-quiet-fill);
+}
+
+.moki-swatch-hex {
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: var(--moki-space-4) var(--moki-space-8);
+  border-radius: var(--moki-radius-control);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.moki-swatch-hex:hover {
+  background: var(--moki-quiet-fill);
+}
+
+.moki-swatch-hex:focus-visible {
+  outline: 1px solid currentColor;
+}
+
+.moki-swatches-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--moki-space-12);
+}
+
+.moki-swatches-generate {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: var(--moki-space-8);
+  padding: 0 var(--moki-space-12);
+  border: var(--moki-selection-edge);
+  border-radius: var(--moki-radius-row);
+  background: var(--moki-selection-fill);
+  box-shadow: var(--moki-selection-shadow);
+  color: var(--moki-color-muted);
+  cursor: pointer;
+}
+
+.moki-swatches-generate:focus-visible {
+  outline: 1px solid var(--moki-accent-cyan);
+  outline-offset: 1px;
+}
