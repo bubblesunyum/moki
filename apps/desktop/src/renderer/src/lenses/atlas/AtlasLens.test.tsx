@@ -1,16 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { NotionQueryDataSourceResult } from '../../../../../../../packages/protocol/src/index'
 import { RpcProvider } from '../../rpc/provider'
 import { AtlasLens } from './AtlasLens'
 import { ATLAS_FIXTURES } from './atlasFixtures'
-import { districtPositions, fitCamera, zoomCamera } from './atlasAreas'
 
 const PRODUCT_ID = '41e27adf-afd7-81d4-ace0-e8b8ff9e9110'
 const VOUCHING_ID = '41e27adf-afd7-818b-b90e-dffb6fed36c2'
+const SUPPORT_ID = '41e27adf-afd7-815d-b261-fcb1def55c4a'
 const BUILD_ID = '41e27adf-afd7-8110-8614-f74cc0e04e1f'
+const SCOPE_ID = '41e27adf-afd7-81dd-98bd-c1251fb604ec'
 
 afterEach(() => {
   cleanup()
@@ -46,110 +47,150 @@ function okBridge(): void {
   })
 }
 
-/* The floating labels are buttons inside a positioned wrapper. */
-function clickLabel(testid: string): void {
-  fireEvent.click(within(screen.getByTestId(testid)).getByRole('button'))
+/* Callouts are the only controls: the scene's picking is WebGL-only. */
+function clickCallout(key: string): void {
+  fireEvent.click(screen.getByTestId(`atlas-callout-${key}-button`))
 }
 
 describe('AtlasLens', () => {
-  it('shows 5 districts with floating decision badges and no part names', () => {
+  it('shows 5 district callouts with decision counts and one totals line', () => {
     renderLens()
-    expect(document.querySelectorAll('[data-testid^="atlas-district-"]')).toHaveLength(5)
-    expect(document.querySelectorAll('[data-testid^="atlas-building-"]')).toHaveLength(13)
-    /* Labels float above the board, one per district. */
-    for (const [slug, name] of [
-      ['strategy', 'Strategy'],
-      ['product', 'Product'],
-      ['engineering', 'Engineering'],
-      ['community-and-partners', 'Community and partners'],
-      ['legal-and-operations', 'Legal and operations']
-    ] as const) {
-      expect(screen.getByTestId(`atlas-label-${slug}`).textContent).toContain(name)
+    for (const name of [
+      'Strategy',
+      'Product',
+      'Engineering',
+      'Community and partners',
+      'Legal and operations'
+    ]) {
+      expect(screen.getByTestId(`atlas-callout-district:${name}-button`).textContent).toContain(name)
     }
-    /* Decision badges: Product 2, Strategy 1, Engineering 1, others hidden. */
-    expect(screen.getByTestId('atlas-label-product-badge').textContent).toBe('2')
-    expect(screen.getByTestId('atlas-label-strategy-badge').textContent).toBe('1')
-    expect(screen.getByTestId('atlas-label-engineering-badge').textContent).toBe('1')
-    expect(screen.queryByTestId('atlas-label-community-and-partners-badge')).toBeNull()
-    expect(screen.queryByTestId('atlas-label-legal-and-operations-badge')).toBeNull()
-    /* Top level reads districts plus one status line each — no parts. */
-    expect(screen.getByTestId('atlas-label-product').textContent).toContain('2 decisions')
-    expect(screen.getByTestId('atlas-label-strategy').textContent).toContain('1 decision')
-    expect(screen.getByTestId('atlas-label-community-and-partners').textContent).toContain('on track')
-    expect(screen.getByTestId('atlas-label-legal-and-operations').textContent).toContain('not started')
-    expect(screen.queryByText('Product flows')).toBeNull()
-    expect(screen.queryByText('Vouching and check-out')).toBeNull()
+    expect(
+      screen.getByTestId('atlas-callout-district:Product-button').textContent
+    ).toContain('2 decisions')
+    expect(
+      screen.getByTestId('atlas-callout-district:Strategy-button').textContent
+    ).toContain('1 decision')
+    expect(
+      screen.getByTestId('atlas-callout-district:Community and partners-button').textContent
+    ).not.toMatch(/decision|done|not started/)
+    /* Mixed districts read through pips alone: two parts, no status word. */
+    expect(
+      screen
+        .getByTestId('atlas-callout-district:Community and partners-button')
+        .querySelectorAll('.moki-atlas-pip')
+    ).toHaveLength(2)
+    /* No part callouts on top. */
+    expect(screen.queryByTestId(`atlas-callout-part:${VOUCHING_ID}-button`)).toBeNull()
+    /* HUD totals across the whole map. */
+    const totals = screen.getByTestId('atlas-hud-totals')
+    expect(totals.textContent).toContain('4 decisions waiting')
+    expect(totals.textContent).toContain('8 parts moved this week')
+    expect(totals.textContent).toContain('1 not started')
   })
 
-  it('draws district roads with traffic and wider critical roads', () => {
+  it('clicking a district callout unfolds its part callouts; Escape flies back out', async () => {
     renderLens()
-    const svg = screen.getByTestId('atlas-roads')
-    expect(svg.tagName).toBe('svg')
-    /* Seven aggregated district pairs, dependency → dependent. */
-    expect(document.querySelector('[data-edge="Strategy>Product"]')).not.toBeNull()
-    expect(document.querySelector('[data-edge="Product>Engineering"]')).not.toBeNull()
-    /* The critical chain's road steps run wider. */
-    const critical = [...document.querySelectorAll('.city-road.is-critical')].map((road) =>
-      road.getAttribute('data-edge')
-    )
-    expect(critical).toEqual(['Engineering>Legal and operations', 'Product>Engineering'])
-    /* Busy roads carry five particles; the quiet corner trickles. */
-    expect(document.querySelectorAll('[data-road="Strategy>Product"]').length).toBe(5)
-    expect(document.querySelectorAll('[data-road="Strategy>Legal and operations"]').length).toBe(2)
-  })
-
-  it('clicking a district unfolds its buildings with labels; Escape flies back out', async () => {
-    renderLens()
-    clickLabel('atlas-label-product')
-    expect(screen.getByTestId('atlas-crumb').textContent).toContain('Product')
-    /* One floating dossier per building. */
-    expect(screen.getByTestId(`atlas-label-part-${VOUCHING_ID}`).textContent).toContain(
-      'Vouching and check-out'
-    )
-    expect(screen.getByTestId(`atlas-label-part-${PRODUCT_ID}`).textContent).toContain(
+    clickCallout('district:Product')
+    expect(screen.getByTestId('atlas-hud').textContent).toContain('Product')
+    expect(screen.getByTestId(`atlas-callout-part:${VOUCHING_ID}-button`)).toBeDefined()
+    expect(screen.getByTestId(`atlas-callout-part:${PRODUCT_ID}-button`).textContent).toContain(
       '65 screens across 9 flows'
     )
-    /* Other districts' buildings stay unlabeled. */
-    expect(screen.queryByTestId(`atlas-label-part-${BUILD_ID}`)).toBeNull()
+    /* Other districts' parts stay unlabeled. */
+    expect(screen.queryByTestId(`atlas-callout-part:${BUILD_ID}-button`)).toBeNull()
+    /* District-scoped totals. */
+    expect(screen.getByTestId('atlas-hud-totals').textContent).toContain('2 decisions waiting')
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => {
-      expect(screen.queryByTestId(`atlas-label-part-${VOUCHING_ID}`)).toBeNull()
+      expect(screen.queryByTestId(`atlas-callout-part:${VOUCHING_ID}-button`)).toBeNull()
     })
-    expect(document.querySelectorAll('[data-testid^="atlas-district-"]')).toHaveLength(5)
+    expect(screen.getByTestId('atlas-callout-district:Product-button')).toBeDefined()
   })
 
-  it('building click opens the detail; Escape returns to the district', async () => {
+  it('part callout opens the panel; Escape walks part → district → city', async () => {
     okBridge()
     renderLens()
-    await screen.findByTestId('atlas-label-product')
-    clickLabel('atlas-label-product')
-    fireEvent.click(screen.getByTestId(`atlas-building-${VOUCHING_ID}`))
-    const dialog = await screen.findByTestId('atlas-detail-card')
+    await screen.findByTestId('atlas-callout-district:Product-button')
+    clickCallout('district:Product')
+    clickCallout(`part:${VOUCHING_ID}`)
+    const dialog = await screen.findByTestId('atlas-panel-card')
     expect(dialog.getAttribute('aria-label')).toBe('Vouching and check-out')
     expect(dialog.textContent).toContain('Waiting on decisions')
-    expect(dialog.textContent).toContain('No final call on Nov 20')
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => {
-      expect(screen.queryByTestId('atlas-detail-card')).toBeNull()
+      expect(screen.queryByTestId('atlas-panel-card')).toBeNull()
     })
     /* Back in the district, not on the table. */
-    expect(screen.getByTestId('atlas-label-part-41e27adf-afd7-818b-b90e-dffb6fed36c2')).toBeDefined()
-    expect(screen.getByTestId('atlas-crumb').textContent).toContain('Product')
+    expect(screen.getByTestId(`atlas-callout-part:${VOUCHING_ID}-button`)).toBeDefined()
+    expect(screen.getByTestId('atlas-hud').textContent).toContain('Product')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByTestId(`atlas-callout-part:${VOUCHING_ID}-button`)).toBeNull()
+    })
+    expect(screen.getByTestId('atlas-callout-district:Product-button')).toBeDefined()
   })
 
-  it('hovering a building lights its dependency chain', () => {
+  it('shrinks unrelated parts to pips while one part is open', async () => {
+    okBridge()
     renderLens()
-    clickLabel('atlas-label-product')
-    const product = screen.getByTestId(`atlas-building-${PRODUCT_ID}`)
-    fireEvent.mouseEnter(product)
-    expect(screen.getByTestId('atlas-view').className).toContain('has-hover')
-    /* Chain lights; unrelated buildings in the same district dim. */
-    expect(screen.getByTestId(`atlas-building-${PRODUCT_ID}`).className).toContain('is-chain')
-    fireEvent.mouseLeave(product)
-    expect(screen.getByTestId('atlas-view').className).not.toContain('has-hover')
+    await screen.findByTestId('atlas-callout-district:Product-button')
+    clickCallout('district:Product')
+    clickCallout(`part:${VOUCHING_ID}`)
+    await screen.findByTestId('atlas-panel-card')
+    /* The open part and its relations keep full callouts. */
+    expect(screen.getByTestId(`atlas-callout-part:${VOUCHING_ID}-button`).textContent).toContain(
+      'Vouching and check-out'
+    )
+    expect(screen.getByTestId(`atlas-callout-part:${PRODUCT_ID}-button`).textContent).toContain(
+      'Product flows'
+    )
+    /* Everything else in the district is a 6px pip with the name on
+     * the button for hover and focus. */
+    const pip = screen.getByTestId(`atlas-callout-part:${SUPPORT_ID}-button`)
+    expect(pip.getAttribute('aria-label')).toBe('Support stats')
+    expect(pip.className).toContain('moki-atlas-callout-pip')
   })
 
-  it('opens the row url in Notion from the detail', async () => {
+  it('dependency rows fly to parts in other districts', async () => {
+    okBridge()
+    window.history.replaceState({}, '', `/?mokiAtlasDetail=${BUILD_ID}`)
+    renderLens()
+    await screen.findByTestId('atlas-panel-card')
+    expect(screen.getByTestId('atlas-hud').textContent).toContain('Engineering')
+    fireEvent.click(screen.getByTestId(`atlas-panel-waits-row-${SCOPE_ID}`))
+    await waitFor(() => {
+      expect(screen.getByTestId('atlas-panel-card').getAttribute('aria-label')).toBe('Scope and date')
+    })
+    expect(screen.getByTestId('atlas-hud').textContent).toContain('Strategy')
+  })
+
+  it('hovering a callout lights its chain and dims the rest', async () => {
+    okBridge()
+    renderLens()
+    await screen.findByTestId('atlas-callout-district:Product-button')
+    clickCallout('district:Product')
+    const product = screen.getByTestId(`atlas-callout-part:${PRODUCT_ID}-button`)
+    fireEvent.mouseEnter(product)
+    await waitFor(() => {
+      expect(screen.getByTestId(`atlas-callout-part:${VOUCHING_ID}`).className).toContain('is-chain')
+    })
+    expect(screen.getByTestId(`atlas-callout-part:${SUPPORT_ID}`).className).toContain('is-chain')
+    fireEvent.mouseLeave(product)
+    await waitFor(() => {
+      expect(screen.getByTestId(`atlas-callout-part:${VOUCHING_ID}`).className).not.toContain(
+        'is-chain'
+      )
+    })
+  })
+
+  it('hovering a district callout lights the whole district', () => {
+    renderLens()
+    fireEvent.mouseEnter(screen.getByTestId('atlas-callout-district:Product-button'))
+    expect(screen.getByTestId('atlas-callout-district:Product').className).toContain('is-chain')
+    expect(screen.getByTestId('atlas-callout-district:Strategy').className).toContain('is-dim')
+  })
+
+  it('opens the row url in Notion from the panel', async () => {
     const { openExternal } = setBridge((method) => {
       if (method === 'notion.queryDataSource') {
         const result: NotionQueryDataSourceResult = { status: 'ok', rows: ATLAS_FIXTURES }
@@ -158,44 +199,14 @@ describe('AtlasLens', () => {
       return Promise.reject(new Error(`unexpected method ${method}`))
     })
     renderLens()
-    await screen.findByTestId('atlas-label-product')
-    clickLabel('atlas-label-product')
-    fireEvent.click(screen.getByTestId(`atlas-building-${VOUCHING_ID}`))
-    await screen.findByTestId('atlas-detail-card')
+    await screen.findByTestId('atlas-callout-district:Product-button')
+    clickCallout('district:Product')
+    clickCallout(`part:${VOUCHING_ID}`)
+    await screen.findByTestId('atlas-panel-card')
     fireEvent.click(screen.getByRole('button', { name: 'Open in Notion' }))
     expect(openExternal).toHaveBeenCalledWith(
       'https://app.notion.com/41e27adfafd7818bb90edffb6fed36c2'
     )
-  })
-
-  it('clicking outside or Back closes the detail', async () => {
-    okBridge()
-    renderLens()
-    await screen.findByTestId('atlas-label-product')
-    clickLabel('atlas-label-product')
-    fireEvent.click(screen.getByTestId(`atlas-building-${VOUCHING_ID}`))
-    await screen.findByTestId('atlas-detail-card')
-    fireEvent.mouseDown(screen.getByTestId('atlas-detail'))
-    await waitFor(() => {
-      expect(screen.queryByTestId('atlas-detail-card')).toBeNull()
-    })
-    fireEvent.click(screen.getByTestId(`atlas-building-${VOUCHING_ID}`))
-    await screen.findByTestId('atlas-detail-card')
-    fireEvent.click(screen.getByRole('button', { name: 'Back to map' }))
-    await waitFor(() => {
-      expect(screen.queryByTestId('atlas-detail-card')).toBeNull()
-    })
-  })
-
-  it('districts and buildings are keyboard-focusable', () => {
-    renderLens()
-    const product = screen.getByTestId('atlas-district-product')
-    expect(product.tagName).toBe('BUTTON')
-    product.focus()
-    expect(document.activeElement).toBe(product)
-    fireEvent.click(product)
-    const vouching = screen.getByTestId(`atlas-building-${VOUCHING_ID}`)
-    expect(vouching.tagName).toBe('BUTTON')
   })
 
   it('warns and trickles when no row carries activity', async () => {
@@ -208,10 +219,8 @@ describe('AtlasLens', () => {
       return Promise.reject(new Error(`unexpected method ${method}`))
     })
     renderLens()
-    await screen.findByTestId('atlas-district-product')
-    expect(screen.getByText('activity unknown')).toBeDefined()
-    /* Every road runs the slow default trickle: one particle each. */
-    expect(document.querySelectorAll('[data-road="Strategy>Product"]').length).toBe(1)
+    await screen.findByTestId('atlas-callout-district:Product-button')
+    expect(screen.getByTestId('atlas-hud-totals').textContent).toContain('edit times unavailable')
   })
 
   it('shows one line with no districts when Notion is signed out', async () => {
@@ -224,21 +233,21 @@ describe('AtlasLens', () => {
     })
     renderLens()
     expect(await screen.findByLabelText('Atlas needs Notion sign-in')).toBeDefined()
-    expect(document.querySelectorAll('[data-testid^="atlas-district-"]')).toHaveLength(0)
+    expect(screen.queryByTestId('atlas-callouts')).toBeNull()
   })
 
   it('shows one line when the helper is unreachable', async () => {
     setBridge(() => Promise.reject(new Error('down')))
     renderLens()
     expect(await screen.findByLabelText('Atlas is unreachable')).toBeDefined()
-    expect(document.querySelectorAll('[data-testid^="atlas-district-"]')).toHaveLength(0)
+    expect(screen.queryByTestId('atlas-callouts')).toBeNull()
   })
 
   it('stays quiet while loading', () => {
     setBridge(() => new Promise<unknown>(() => {}))
     renderLens()
     expect(screen.getByLabelText('Loading Atlas')).toBeDefined()
-    expect(document.querySelectorAll('[data-testid^="atlas-district-"]')).toHaveLength(0)
+    expect(screen.queryByTestId('atlas-callouts')).toBeNull()
   })
 
   it('keeps its styles token-bound: no raw hex, rgba or font-size in the lens CSS', () => {
@@ -256,19 +265,19 @@ describe('AtlasLens', () => {
     window.history.replaceState({}, '', '/?mokiAtlasArea=Product')
     renderLens()
     await waitFor(() => {
-      expect(screen.getByTestId('atlas-crumb').textContent).toContain('Product')
+      expect(screen.getByTestId('atlas-hud').textContent).toContain('Product')
     })
-    expect(screen.getByTestId(`atlas-label-part-${PRODUCT_ID}`)).toBeDefined()
+    expect(screen.getByTestId(`atlas-callout-part:${PRODUCT_ID}-button`)).toBeDefined()
   })
 
   it('opens one part at rest with mokiAtlasDetail', async () => {
     okBridge()
     window.history.replaceState({}, '', `/?mokiAtlasDetail=${PRODUCT_ID}`)
     renderLens()
-    const dialog = await screen.findByTestId('atlas-detail-card')
+    const dialog = await screen.findByTestId('atlas-panel-card')
     expect(dialog.getAttribute('aria-label')).toBe('Product flows')
-    /* The detail rests over its district. */
-    expect(screen.getByTestId('atlas-crumb').textContent).toContain('Product')
+    /* The panel rests over its district. */
+    expect(screen.getByTestId('atlas-hud').textContent).toContain('Product')
   })
 
   it('lights one chain at rest with mokiAtlasHover', async () => {
@@ -276,8 +285,9 @@ describe('AtlasLens', () => {
     window.history.replaceState({}, '', `/?mokiAtlasHover=${PRODUCT_ID}`)
     renderLens()
     await waitFor(() => {
-      expect(screen.getByTestId('atlas-label-product').className).toContain('is-chain')
+      expect(screen.getByTestId('atlas-callout-district:Product').className).not.toContain('is-dim')
     })
+    expect(screen.getByTestId('atlas-callout-district:Strategy').className).toContain('is-dim')
   })
 
   it('warns and stays shut for unknown capture ids', async () => {
@@ -286,54 +296,90 @@ describe('AtlasLens', () => {
       okBridge()
       window.history.replaceState({}, '', '/?mokiAtlasArea=nope&mokiAtlasDetail=nope')
       renderLens()
-      await screen.findByTestId('atlas-district-product')
+      await screen.findByTestId('atlas-callout-district:Product-button')
       await waitFor(() => {
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('mokiAtlasArea'))
       })
-      expect(screen.queryByTestId('atlas-crumb')).toBeNull()
-      expect(screen.queryByTestId('atlas-detail-card')).toBeNull()
+      expect(screen.queryByTestId('atlas-panel-card')).toBeNull()
+      expect(screen.getByTestId('atlas-hud').textContent).not.toContain('nope')
     } finally {
       warn.mockRestore()
     }
   })
 
-  function expectPlaneTransform(actual: string | undefined, tx: number, ty: number, s: number): void {
-    /* cssstyle serializes to 5 decimals — compare the numbers, not the string. */
-    const match = /rotateX\((.+)deg\) translate\((.+)%, (.+)%\) scale\((.+)\)/.exec(actual ?? '')
-    expect(match).not.toBeNull()
-    const [, deg, atx, aty, as] = match as unknown as string[]
-    expect(Number(deg)).toBeCloseTo(54, 5)
-    expect(Number(atx)).toBeCloseTo(tx, 5)
-    expect(Number(aty)).toBeCloseTo(ty, 5)
-    expect(Number(as)).toBeCloseTo(s, 5)
-  }
-
-  it('renders the top-view fit camera on the plane so labels agree with the board', () => {
+  it('changing area clears the open part', async () => {
+    okBridge()
+    window.history.replaceState({}, '', `/?mokiAtlasDetail=${VOUCHING_ID}`)
     renderLens()
-    const names = [
-      'Strategy',
-      'Product',
-      'Engineering',
-      'Community and partners',
-      'Legal and operations'
-    ]
-    const camera = fitCamera(districtPositions(names))
-    const plane = document.querySelector('.moki-atlas-plane') as HTMLElement | null
-    expectPlaneTransform(plane?.style.transform, camera.tx, camera.ty, camera.s)
+    await screen.findByTestId('atlas-panel-card')
+    expect(screen.getByTestId('atlas-hud').textContent).toContain('Product')
+    /* Breadcrumb back leaves the district and the part behind. */
+    fireEvent.click(screen.getByRole('button', { name: 'GREATER beta' }))
+    await waitFor(() => {
+      expect(screen.queryByTestId('atlas-panel-card')).toBeNull()
+    })
+    expect(screen.getByTestId('atlas-callout-district:Product-button')).toBeDefined()
+    expect(screen.getByTestId('atlas-hud').textContent).not.toContain('Product')
   })
 
-  it('flies the plane to the zoom camera when a district opens', () => {
+  it('falling back to the city when a refetch drops the open area', async () => {
+    let rows = ATLAS_FIXTURES
+    setBridge((method) => {
+      if (method === 'notion.queryDataSource') {
+        const result: NotionQueryDataSourceResult = { status: 'ok', rows }
+        return Promise.resolve(result)
+      }
+      return Promise.reject(new Error(`unexpected method ${method}`))
+    })
     renderLens()
-    clickLabel('atlas-label-product')
-    const positions = districtPositions([
-      'Strategy',
-      'Product',
-      'Engineering',
-      'Community and partners',
-      'Legal and operations'
-    ])
-    const camera = zoomCamera(positions.get('Product') as { x: number; y: number })
-    const plane = document.querySelector('.moki-atlas-plane') as HTMLElement | null
-    expectPlaneTransform(plane?.style.transform, camera.tx, camera.ty, camera.s)
+    await screen.findByTestId('atlas-callout-district:Product-button')
+    clickCallout('district:Product')
+    clickCallout(`part:${VOUCHING_ID}`)
+    await screen.findByTestId('atlas-panel-card')
+    /* The source loses the whole Product area; the lens returns to the
+     * city instead of an empty, dimmed district. */
+    rows = ATLAS_FIXTURES.filter((row) => row.properties.Area !== 'Product')
+    fireEvent(window, new Event('focus'))
+    await waitFor(() => {
+      expect(screen.queryByTestId('atlas-panel-card')).toBeNull()
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('atlas-callout-district:Strategy-button')).toBeDefined()
+    })
+    expect(screen.getByTestId('atlas-hud').textContent).not.toContain('Product')
+  })
+
+  it('clears hover on every navigation', async () => {
+    okBridge()
+    renderLens()
+    await screen.findByTestId('atlas-callout-district:Product-button')
+    /* Hover lights the district; clicking it must not keep the dim. */
+    fireEvent.mouseEnter(screen.getByTestId('atlas-callout-district:Product-button'))
+    expect(screen.getByTestId('atlas-callout-district:Strategy').className).toContain('is-dim')
+    clickCallout('district:Product')
+    expect(screen.getByTestId(`atlas-callout-part:${VOUCHING_ID}`).className).not.toContain('is-dim')
+    /* Opening a part and escaping returns focus to its callout; the
+     * returned focus must not re-light the chain. */
+    clickCallout(`part:${VOUCHING_ID}`)
+    await screen.findByTestId('atlas-panel-card')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByTestId('atlas-panel-card')).toBeNull()
+    })
+    expect(screen.getByTestId(`atlas-callout-part:${SUPPORT_ID}`).className).not.toContain('is-dim')
+    expect(screen.getByTestId(`atlas-callout-part:${VOUCHING_ID}`).className).not.toContain('is-chain')
+  })
+
+  it('shows a quiet empty state with zero parts', async () => {
+    setBridge((method) => {
+      if (method === 'notion.queryDataSource') {
+        const result: NotionQueryDataSourceResult = { status: 'ok', rows: [] }
+        return Promise.resolve(result)
+      }
+      return Promise.reject(new Error(`unexpected method ${method}`))
+    })
+    renderLens()
+    expect(await screen.findByLabelText('Atlas has no parts')).toBeDefined()
+    expect(screen.queryByTestId('atlas-callouts')).toBeNull()
   })
 })

@@ -99,36 +99,6 @@ export function districtPositions(names: string[]): Map<string, AtlasPoint> {
   return positions
 }
 
-/* Cameras: the plane renders `rotateX(54deg) translate(tx%, ty%) scale(s)`
- * (scale first, then translate, both about the centre), so centring a
- * focus point needs the translate scaled too. */
-export interface AtlasCameraSpec {
-  tx: number
-  ty: number
-  s: number
-}
-
-/** Fit every district on the board with margin — the top-level camera. */
-export function fitCamera(positions: Map<string, AtlasPoint>): AtlasCameraSpec {
-  const points = [...positions.values()]
-  if (points.length === 0) return { tx: 0, ty: 0, s: 1 }
-  const xs = points.map((point) => point.x)
-  const ys = points.map((point) => point.y)
-  const cx = (Math.min(...xs) + Math.max(...xs)) / 2
-  const cy = (Math.min(...ys) + Math.max(...ys)) / 2
-  const bw = Math.max(12, Math.max(...xs) - Math.min(...xs))
-  const bh = Math.max(12, Math.max(...ys) - Math.min(...ys))
-  const s = Math.min(80 / bw, 140 / bh, 2)
-  return { tx: -s * (cx - 50), ty: -s * (cy - 50), s }
-}
-
-export const ZOOM_SCALE = 3
-
-/** Fly one district to the centre, large. */
-export function zoomCamera(pos: AtlasPoint): AtlasCameraSpec {
-  return { tx: -ZOOM_SCALE * (pos.x - 50), ty: -ZOOM_SCALE * (pos.y - 50), s: ZOOM_SCALE }
-}
-
 /* Edit activity: a row counts as active when edited in the last 7 days.
  * Rows without a lastEditedTime count as no activity. */
 export const ACTIVITY_WINDOW_MS = 7 * 24 * 3600 * 1000
@@ -182,6 +152,8 @@ export interface AtlasAreaGraph {
   criticalEdges: string[]
   /** The area holding the critical path's first not-done step, if any. */
   criticalArea: string | null
+  /** Part ids edited in the last 7 days — the scene's lit set. */
+  activeIds: string[]
 }
 
 function statusWordFor(decisionCount: number, openCount: number, bucket: AtlasBucket): string {
@@ -227,6 +199,7 @@ export function buildAtlasAreas(
     return a.localeCompare(b)
   })
 
+  const activeIds: string[] = []
   const areas: AtlasArea[] = ordered.map((name) => {
     const ids = memberIds.get(name) ?? []
     const members = ids
@@ -237,9 +210,10 @@ export function buildAtlasAreas(
     const openCount = members.length - done
     const decisionCount = members.filter(isWaitingOnDecisions).length
     const bucket = aggregateBucket(members.map((tile) => tile.bucket))
-    const activeCount = ids.filter((id) =>
+    const active = ids.filter((id) =>
       isActiveRow(rowById.get(id)?.lastEditedTime, nowMs)
-    ).length
+    )
+    activeIds.push(...active)
     return {
       name,
       slug: areaSlug(name),
@@ -248,7 +222,7 @@ export function buildAtlasAreas(
       decisionCount,
       doneFraction: members.length === 0 ? 0 : done / members.length,
       openCount,
-      activeCount,
+      activeCount: active.length,
       statusWord: statusWordFor(decisionCount, openCount, bucket)
     }
   })
@@ -287,5 +261,5 @@ export function buildAtlasAreas(
   }
   criticalEdges.sort()
 
-  return { areas, edges, criticalEdges, criticalArea }
+  return { areas, edges, criticalEdges, criticalArea, activeIds }
 }

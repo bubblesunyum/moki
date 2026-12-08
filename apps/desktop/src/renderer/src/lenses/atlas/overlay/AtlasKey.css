@@ -1,0 +1,53 @@
+/* Atlas key: one quiet row of glyphs, bottom left. 11px faint text,
+ * glyphs in the callout ink except the amber decision mark. */
+
+.moki-atlas-key {
+  position: absolute;
+  left: 16px;
+  bottom: 12px;
+  z-index: 3;
+}
+
+.moki-atlas-key-list {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.moki-atlas-key-list.is-open {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  background: var(--moki-atlas-callout-glass);
+  border: 1px solid var(--moki-atlas-callout-edge);
+  border-radius: 6px;
+  padding: 10px 12px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.moki-atlas-key-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.moki-atlas-key-glyph {
+  color: var(--moki-atlas-callout-dim);
+  flex: none;
+}
+
+.moki-atlas-key-glyph.is-amber {
+  color: var(--moki-atlas-decision);
+}
+
+.moki-atlas-key.is-collapsed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}

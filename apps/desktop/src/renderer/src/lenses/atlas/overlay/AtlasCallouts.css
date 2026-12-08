@@ -1,0 +1,283 @@
+/* Atlas callouts: instrument-grade floating labels, never pills. A very
+ * thin glass plate (6px radius, hairline) holds screen-aligned type over
+ * the lit city; the 1px leader drops from the building top with one elbow
+ * onto a short horizontal shelf. All colour comes from ui/tokens.css. */
+
+.moki-atlas-callouts {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.moki-atlas-callout {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+}
+
+.moki-atlas-callout.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.moki-atlas-callout.is-dim .moki-atlas-callout-box {
+  opacity: 0.62;
+}
+
+.moki-atlas-callout.is-dim .moki-atlas-callout-pip {
+  opacity: 0.75;
+}
+
+/* Leaders: one SVG layer redrawn every frame from the live anchors, so
+ * every leader stays a continuous box-edge → elbow → anchor line with a
+ * 3px dot through flight, drift and orbit. */
+.moki-atlas-leaders {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.moki-atlas-leader-line {
+  fill: none;
+  stroke: var(--moki-atlas-leader);
+  stroke-width: 1;
+  transition: stroke 120ms ease-out;
+}
+
+.moki-atlas-leader-dot {
+  fill: var(--moki-atlas-leader);
+  transition: fill 120ms ease-out;
+}
+
+.moki-atlas-leader.is-lit .moki-atlas-leader-line {
+  stroke: var(--moki-atlas-leader-hot);
+}
+
+.moki-atlas-leader.is-lit .moki-atlas-leader-dot {
+  fill: var(--moki-atlas-leader-hot);
+}
+
+.moki-atlas-leader.is-dim .moki-atlas-leader-line,
+.moki-atlas-leader.is-dim .moki-atlas-leader-dot {
+  opacity: 0.55;
+}
+
+.moki-atlas-callout-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  font-family: var(--moki-font);
+  text-align: left;
+  color: var(--moki-atlas-callout-ink);
+  background: var(--moki-atlas-callout-glass);
+  border: 1px solid var(--moki-atlas-callout-edge);
+  border-radius: 6px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 2px 12px var(--moki-atlas-callout-falloff);
+  text-shadow:
+    0 1px 6px var(--moki-atlas-callout-falloff),
+    0 0 2px var(--moki-atlas-callout-falloff);
+  padding: 6px 10px;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    border-color 120ms ease-out,
+    box-shadow 120ms ease-out,
+    opacity 120ms ease-out;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.moki-atlas-callout-box:hover {
+  border-color: var(--moki-atlas-callout-edge-hot);
+}
+
+.moki-atlas-callout-box:focus-visible {
+  outline: 2px solid var(--moki-atlas-leader-hot);
+  outline-offset: 2px;
+}
+
+.moki-atlas-callout.is-chain .moki-atlas-callout-box {
+  border-color: var(--moki-atlas-callout-edge-hot);
+}
+
+.moki-atlas-callout-name {
+  color: var(--moki-atlas-callout-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.moki-atlas-callout-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* District cards share one title baseline: the sub row keeps its height
+ * whether it carries decisions, a state word or pips alone. */
+.moki-atlas-callout-district {
+  justify-content: flex-start;
+}
+
+.moki-atlas-callout-district .moki-atlas-callout-sub {
+  min-height: 18px;
+}
+
+.moki-atlas-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.moki-atlas-pip {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--moki-atlas-pip-idle);
+}
+
+.moki-atlas-pip--early {
+  background: var(--moki-atlas-pip-early);
+}
+
+.moki-atlas-pip--progress {
+  background: var(--moki-atlas-pip-progress);
+}
+
+.moki-atlas-pip--nearly {
+  background: var(--moki-atlas-pip-nearly);
+}
+
+.moki-atlas-pip--parked {
+  background: var(--moki-atlas-pip-parked);
+  box-shadow: 0 0 6px var(--moki-atlas-decision);
+}
+
+.moki-atlas-pip--done {
+  background: var(--moki-atlas-pip-done);
+}
+
+.moki-atlas-pip--notStarted {
+  background: transparent;
+  border: 1px solid var(--moki-atlas-pip-idle);
+  box-sizing: border-box;
+}
+
+.moki-atlas-pip.is-waiting {
+  box-shadow: 0 0 8px var(--moki-atlas-decision);
+}
+
+.moki-atlas-decisions {
+  color: var(--moki-atlas-decision);
+  white-space: nowrap;
+}
+
+.moki-atlas-state-word {
+  white-space: nowrap;
+}
+
+.moki-atlas-callout-texts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.moki-atlas-callout-part {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.moki-atlas-callout-part .moki-atlas-pip {
+  margin-top: 0;
+}
+
+/* A shrunk part: the 6px dot on its anchor, with a wider invisible hit
+ * area. The name floats above on hover or keyboard focus. */
+.moki-atlas-callout-pip {
+  position: relative;
+  display: block;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  pointer-events: auto;
+  color: var(--moki-atlas-callout-dim);
+  /* A two-tone separation ring so the dot reads on dark roofs and
+   * bright buildings alike: light halo, dark cut line. */
+  box-shadow:
+    0 0 0 1px var(--moki-atlas-callout-falloff),
+    0 0 0 2px var(--moki-atlas-callout-ink),
+    0 0 8px var(--moki-atlas-callout-falloff);
+}
+
+.moki-atlas-callout-pip.is-waiting {
+  box-shadow:
+    0 0 0 1px var(--moki-atlas-callout-falloff),
+    0 0 0 2px var(--moki-atlas-decision),
+    0 0 8px var(--moki-atlas-decision);
+}
+
+.moki-atlas-callout-pip::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+}
+
+.moki-atlas-callout-pip:hover::after,
+.moki-atlas-callout-pip:focus-visible::after {
+  content: attr(data-name);
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-family: var(--moki-font);
+  background: var(--moki-atlas-callout-glass);
+  border: 1px solid var(--moki-atlas-callout-edge);
+  border-radius: 6px;
+  padding: 6px 10px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.moki-atlas-callout-pip:focus-visible {
+  outline: 2px solid var(--moki-atlas-leader-hot);
+  outline-offset: 2px;
+}
+
+.moki-atlas-callout-glance {
+  line-height: 1.35;
+  color: var(--moki-atlas-callout-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moki-atlas-callout-box,
+  .moki-atlas-leader-line,
+  .moki-atlas-leader-dot {
+    transition: none;
+  }
+}

@@ -7,13 +7,9 @@ import {
   buildAtlasAreas,
   districtForm,
   districtPosition,
-  districtPositions,
-  fitCamera,
   isActiveRow,
   roadTrafficLevel,
-  zoomCamera,
-  ACTIVITY_WINDOW_MS,
-  ZOOM_SCALE
+  ACTIVITY_WINDOW_MS
 } from './atlasAreas'
 import { ATLAS_FIXTURES } from './atlasFixtures'
 import { ATLAS_AREA_FALLBACK, GREATER_BETA } from './sources'
@@ -130,6 +126,13 @@ describe('buildAtlasAreas on the GREATER graph', () => {
     ])
   })
 
+  it('collects the recently edited part ids for the scene', () => {
+    expect(graph.activeIds).toContain('41e27adf-afd7-81d4-ace0-e8b8ff9e9110')
+    expect(graph.activeIds).toHaveLength(
+      graph.areas.reduce((sum, area) => sum + area.activeCount, 0)
+    )
+  })
+
   it('holds the critical path in Product and widens its road steps', () => {
     expect(graph.criticalArea).toBe('Product')
     /* Vouching → Product flows stays inside Product; the crossings are
@@ -198,38 +201,6 @@ describe('districtPosition', () => {
     const ring = [0, 1, 2, 3].map((index) => districtPosition('Zzz', index, 4))
     expect(new Set(ring.map((point) => `${point.x},${point.y}`)).size).toBe(4)
     expect(districtPosition('Zzz', 0, 4)).toEqual(districtPosition('Zzz', 0, 4))
-  })
-})
-
-describe('fitCamera', () => {
-  it('fits the whole city with margin and centres its bounds', () => {
-    const positions = districtPositions([
-      'Strategy',
-      'Product',
-      'Engineering',
-      'Community and partners',
-      'Legal and operations'
-    ])
-    const camera = fitCamera(positions)
-    /* x spans 26–80: scale fits 80% of the width. */
-    expect(camera.s).toBeCloseTo(80 / 54, 5)
-    expect(camera.tx).toBeCloseTo(-camera.s * (53 - 50), 5)
-    expect(camera.ty).toBeCloseTo(-camera.s * (56 - 50), 5)
-  })
-
-  it('stays identity on an empty city', () => {
-    expect(fitCamera(new Map())).toEqual({ tx: 0, ty: 0, s: 1 })
-  })
-})
-
-describe('zoomCamera', () => {
-  it('flies one district to the centre, large', () => {
-    expect(ZOOM_SCALE).toBeGreaterThanOrEqual(2.5)
-    expect(ZOOM_SCALE).toBeLessThanOrEqual(4)
-    const camera = zoomCamera({ x: 26, y: 28 })
-    expect(camera.s).toBe(ZOOM_SCALE)
-    expect(camera.tx).toBeCloseTo(-ZOOM_SCALE * (26 - 50), 5)
-    expect(camera.ty).toBeCloseTo(-ZOOM_SCALE * (28 - 50), 5)
   })
 })
 

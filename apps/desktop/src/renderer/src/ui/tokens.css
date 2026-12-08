@@ -122,35 +122,30 @@
   --moki-doc-craft-blue: #007cff;
   --moki-doc-craft-navy: #09377b;
 
-  /* Atlas lens status hues (lenses/atlas): the whole tile tints by bucket
-   * so status reads at a glance — progress brightens toward ready
-   * (early → progress → nearly), parked holds amber, done holds mint.
-   * notStarted stays hollow and reuses the hairline, needing no tokens.
-   * Blocked/hover-fade states derive from these pairs with color-mix, so
-   * text stays full-opacity while the hue steps back. */
-  --moki-atlas-early-fill: rgba(43, 127, 143, 0.2);
-  --moki-atlas-early-border: rgba(70, 184, 207, 0.55);
-  --moki-atlas-progress-fill: rgba(70, 184, 207, 0.24);
-  --moki-atlas-progress-border: rgba(70, 184, 207, 0.75);
-  --moki-atlas-nearly-fill: rgba(61, 232, 255, 0.26);
-  --moki-atlas-nearly-border: rgba(61, 232, 255, 0.9);
-  --moki-atlas-parked-fill: rgba(255, 196, 107, 0.18);
-  --moki-atlas-parked-border: rgba(255, 196, 107, 0.7);
-  --moki-atlas-done-fill: rgba(92, 242, 176, 0.18);
-  --moki-atlas-done-border: rgba(92, 242, 176, 0.7);
-  --moki-atlas-edge: rgba(255, 255, 255, 0.4);
-  --moki-atlas-edge-hot: var(--moki-accent-cyan);
-  --moki-atlas-edge-critical: #bdf3ff;
-  --moki-atlas-hover: rgba(255, 255, 255, 0.42);
-
-  /* Atlas hologram table (lenses/atlas): the tilted plane's grid light,
-   * beacon glow and scan wash. Status hues reuse the bucket tokens above. */
-  --moki-atlas-grid: rgba(61, 232, 255, 0.13);
-  --moki-atlas-glow: rgba(61, 232, 255, 0.55);
-  --moki-atlas-scan: rgba(61, 232, 255, 0.08);
-  --moki-atlas-table: rgba(10, 16, 28, 0.72);
-  /* Atlas city roads: the glowing ways between districts. */
-  --moki-atlas-road: rgba(61, 232, 255, 0.5);
+  /* Atlas overlay: floating callouts, leaders, HUD and key. All derived
+   * from the accents with color-mix so the overlay follows the theme and
+   * no raw colour lives outside this file. */
+  --moki-atlas-callout-ink: var(--moki-color-ink);
+  --moki-atlas-callout-dim: color-mix(in srgb, var(--moki-color-ink) 66%, transparent);
+  --moki-atlas-callout-faint: color-mix(in srgb, var(--moki-color-faint) 88%, transparent);
+  --moki-atlas-callout-glass: color-mix(in srgb, var(--moki-color-ground) 62%, transparent);
+  --moki-atlas-callout-edge: color-mix(in srgb, var(--moki-color-ink) 22%, transparent);
+  --moki-atlas-callout-edge-hot: color-mix(in srgb, var(--moki-accent-cyan) 75%, transparent);
+  --moki-atlas-callout-falloff: color-mix(in srgb, var(--moki-color-ground) 68%, transparent);
+  --moki-atlas-leader: color-mix(in srgb, var(--moki-accent-cyan) 55%, transparent);
+  --moki-atlas-leader-hot: var(--moki-accent-cyan);
+  --moki-atlas-decision: var(--moki-accent-amber);
+  --moki-atlas-pip-early: color-mix(in srgb, var(--moki-accent-cyan) 45%, transparent);
+  --moki-atlas-pip-progress: color-mix(in srgb, var(--moki-accent-cyan) 65%, transparent);
+  --moki-atlas-pip-nearly: var(--moki-accent-cyan);
+  --moki-atlas-pip-parked: var(--moki-accent-amber);
+  --moki-atlas-pip-done: var(--moki-accent-mint);
+  --moki-atlas-pip-idle: color-mix(in srgb, var(--moki-color-faint) 70%, transparent);
+  --moki-atlas-track: color-mix(in srgb, var(--moki-color-faint) 38%, transparent);
+  --moki-atlas-track-lit: var(--moki-accent-cyan);
+  --moki-atlas-track-wait: var(--moki-accent-amber);
+  --moki-atlas-panel-fill: color-mix(in srgb, var(--moki-color-ground) 82%, transparent);
+  --moki-atlas-panel-edge: color-mix(in srgb, var(--moki-color-ink) 18%, transparent);
 }
 
 /* Window backdrop (brief §1): base gradient + four blurred glows + 12% dim. */

@@ -1,0 +1,74 @@
+/* Atlas HUD: quiet header text over the stage. Fine type, tabular
+ * numbers, no boxes — the amber decision count is the only colour. */
+
+.moki-atlas-hud {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 3;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: calc(100% - 420px);
+}
+
+.moki-atlas-hud-top {
+  pointer-events: auto;
+}
+
+.moki-atlas-hud-crumb {
+  display: block;
+}
+
+.moki-atlas-hud-back {
+  display: inline;
+  font-family: var(--moki-font);
+  color: var(--moki-atlas-callout-dim);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  line-height: inherit;
+}
+
+.moki-atlas-hud-crumb .moki-atlas-hud-back + .lens-small {
+  margin: 0 8px;
+}
+
+.moki-atlas-hud-back:hover {
+  color: var(--moki-atlas-callout-ink);
+}
+
+.moki-atlas-hud-back:focus-visible {
+  outline: 2px solid var(--moki-atlas-leader-hot);
+  outline-offset: 2px;
+}
+
+.moki-atlas-hud-totals {
+  margin: 0;
+  color: var(--moki-atlas-callout-faint);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.moki-atlas-hud-number {
+  font-variant-numeric: tabular-nums;
+  color: var(--moki-atlas-callout-dim);
+}
+
+.moki-atlas-hud-number.is-decision {
+  color: var(--moki-atlas-decision);
+  font-weight: 700;
+}
+
+.moki-atlas-hud-sep {
+  opacity: 0.6;
+}
+
+.moki-atlas-hud-unknown {
+  color: var(--moki-atlas-callout-faint);
+}

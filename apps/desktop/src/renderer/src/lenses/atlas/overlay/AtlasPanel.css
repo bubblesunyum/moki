@@ -1,0 +1,272 @@
+/* Atlas panel: the part detail docked to the stage's right edge, full
+ * height minus 12px margins. Glass per tokens, its own scroll, never over
+ * the map centre. Slides in on open; still under reduced motion. */
+
+.moki-atlas-panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 4;
+  pointer-events: auto;
+}
+
+.moki-atlas-panel-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 16px 0 0;
+  background: var(--moki-atlas-panel-fill);
+  border: 1px solid var(--moki-atlas-panel-edge);
+  border-radius: 12px;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow:
+    0 24px 48px var(--moki-atlas-callout-falloff),
+    0 0 24px var(--moki-atlas-callout-falloff);
+  animation: moki-atlas-panel-in 220ms ease-out;
+}
+
+.moki-atlas-panel-head {
+  padding: 0 20px;
+}
+
+.moki-atlas-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 20px;
+}
+
+.moki-atlas-panel-card:focus {
+  outline: none;
+}
+
+.moki-atlas-panel-card:focus-visible {
+  outline: 2px solid var(--moki-atlas-leader-hot);
+  outline-offset: 2px;
+}
+
+@keyframes moki-atlas-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+.moki-atlas-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  /* The close glyph shares its right edge with the row chevrons and the
+   * last progress dot below. */
+  padding-right: 18px;
+}
+
+.moki-atlas-panel-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.moki-atlas-panel-title {
+  margin: 8px 0 0;
+}
+
+.moki-atlas-panel-area {
+  margin: 4px 0 0;
+}
+
+.moki-atlas-panel-owners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.moki-atlas-panel-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.moki-atlas-panel-next-label {
+  margin: 12px 0 0;
+}
+
+.moki-atlas-panel-next {
+  font-weight: 500;
+  line-height: 1.45;
+  margin: 4px 0 0;
+}
+
+/* Slim 5-step status track: the current step lit, the rest faint.
+ * Waiting/parked holds the whole track in amber without claiming a step. */
+.moki-atlas-panel-track {
+  display: flex;
+  align-items: center;
+  margin: 16px 7px 0 0;
+}
+
+.moki-atlas-panel-step {
+  display: flex;
+  align-items: center;
+  flex: 1;
+}
+
+.moki-atlas-panel-step:last-child {
+  flex: none;
+}
+
+.moki-atlas-panel-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--moki-atlas-track);
+}
+
+.moki-atlas-panel-dot.is-lit {
+  background: var(--moki-atlas-track-lit);
+  box-shadow: 0 0 8px var(--moki-atlas-track-lit);
+}
+
+.moki-atlas-panel-dot.is-current {
+  outline: 1px solid var(--moki-atlas-track-lit);
+  outline-offset: 2px;
+}
+
+.moki-atlas-panel-link {
+  flex: 1;
+  height: 1px;
+  background: var(--moki-atlas-track);
+  margin: 0 4px;
+}
+
+.moki-atlas-panel-track.is-waiting .moki-atlas-panel-dot {
+  background: var(--moki-atlas-track);
+  box-shadow: none;
+  opacity: 1;
+}
+
+.moki-atlas-panel-track.is-waiting .moki-atlas-panel-link {
+  background: var(--moki-atlas-track);
+}
+
+.moki-atlas-panel-track.is-waiting .moki-atlas-panel-dot.is-lit {
+  background: var(--moki-atlas-track-wait);
+  box-shadow: 0 0 8px var(--moki-atlas-track-wait);
+}
+
+.moki-atlas-panel-group {
+  margin: 16px 0 0;
+}
+
+.moki-atlas-panel-heading {
+  margin: 0;
+}
+
+.moki-atlas-panel-deps {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.moki-atlas-panel-dep {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  color: var(--moki-atlas-callout-ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 0 -8px;
+  width: calc(100% + 16px);
+  cursor: pointer;
+  text-align: left;
+}
+
+.moki-atlas-panel-dep:hover {
+  border-color: var(--moki-atlas-callout-edge);
+}
+
+.moki-atlas-panel-dep:focus-visible {
+  outline: 2px solid var(--moki-atlas-leader-hot);
+  outline-offset: 1px;
+}
+
+.moki-atlas-panel-dep-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moki-atlas-panel-body {
+  line-height: 1.5;
+  margin: 8px 0 0;
+}
+
+.moki-atlas-panel-left-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.moki-atlas-panel-left-lines .moki-atlas-panel-body {
+  margin: 0;
+}
+
+.moki-atlas-panel-foot {
+  flex: none;
+  margin: 12px 0 0;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--moki-atlas-callout-edge);
+}
+
+.moki-atlas-panel-notion {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--moki-atlas-callout-ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-left: -8px;
+  cursor: pointer;
+}
+
+.moki-atlas-panel-notion:hover:not(:disabled) {
+  border-color: var(--moki-atlas-callout-edge);
+}
+
+.moki-atlas-panel-notion:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.moki-atlas-panel-notion:focus-visible {
+  outline: 2px solid var(--moki-atlas-leader-hot);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moki-atlas-panel-card {
+    animation: none;
+  }
+}
