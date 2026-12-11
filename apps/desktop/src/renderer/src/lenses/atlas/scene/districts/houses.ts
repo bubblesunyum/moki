@@ -4,6 +4,7 @@ import { buildCore, type BuildingCtx } from '../buildings'
 import { housesGreen } from '../architecture/grounds'
 import { lampMaterial } from '../architecture/props'
 import { Dresser } from '../architecture/gardens'
+import { housesRingSpec } from '../architecture/forms-vault'
 import { lin, makeSceneryMaterial, sceneryDark } from '../architecture/facade'
 
 /* Community and partners: an eco-village — glass lean-tos on the sun face,
@@ -39,33 +40,46 @@ export function buildHouses(
     const built = buildCore(district, shifted, ctx, 'houses', i)
     owned.push(...built.owned)
     const cutY = shifted.h * shifted.level
-    // A warm stoop lamp by the porch — inside the footprint.
+    // A warm stoop lamp over the porch — inside the porch volume.
     if (b.level > 0.001) {
       const mat = lampMaterial(ctx.palette, 1.2)
       owned.push(mat)
       const stoop = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), mat)
-      stoop.position.set(shifted.w * 0.3, 0.5, shifted.d / 2 - 0.07 * shifted.d)
+      stoop.position.set(0, 0.5, shifted.d / 2 - 0.06 * shifted.d)
       built.group.add(stoop)
     }
     if (cutY > 0.9 && built.solid !== null) {
       const dresser = new Dresser(built.group, ctx.palette, owned, shifted.seed * 5.1 + i * 0.23 + 0.61)
       const { w, h, d } = shifted
-      // Porch bed with a canopy pair on the free half of the porch roof,
-      // clear of the lean-to glasshouse.
+      // Porch bed with a canopy row on the porch roof, clear of the
+      // glasshouse dome beside it.
       const porchTop = 0.05 * h
       if (cutY > porchTop + 0.6) {
         dresser.bed(-0.1 * w, porchTop + 0.07, d / 2 - 0.07 * d, 0.14 * w, 0.12 * d, 0.18)
-        for (const fx of [-0.14, -0.05]) {
-          dresser.blob(fx * w, porchTop + 0.32, d / 2 - 0.07 * d, 0.3, 0.6)
+        for (const fx of [-0.15, -0.08, -0.01]) {
+          dresser.blob(fx * w, porchTop + 0.35, d / 2 - 0.07 * d, 0.4, 0.6)
         }
       }
-      // Eave vines hanging off both gable ends, tops below the cut.
-      const eaveTop = Math.min(0.5 * h - 0.05, cutY - 0.15)
+      // Eave vines hanging off both drum walls, tops below the cut.
+      // Ground drums are ~0.44 of the half-extent, so the strips root.
+      const r0 = 0.44 * Math.min(w, d)
+      const eaveTop = Math.min(0.55 * h, cutY - 0.15)
       if (eaveTop > 1.2) {
         for (const sx of [-1, 1]) {
-          dresser.vine(sx * (w / 2 + 0.02), eaveTop, 0.1 * d, Math.min(1.8, eaveTop - 0.4), 'x')
+          dresser.vine(sx * (r0 + 0.02), eaveTop, 0.1 * d, Math.min(1.8, eaveTop - 0.4), 'x')
         }
-        dresser.blob(-w / 2 - 0.02, eaveTop + 0.1, 0.1 * d, 0.4, 0.5)
+        dresser.blob(-r0 - 0.02, eaveTop + 0.1, 0.1 * d, 0.45, 0.5)
+      }
+      // Turf roof ring: canopy circling the dome on the drum roof, once
+      // the solid covers the dome base. Heights come k-scaled from the
+      // spec, so the ring lands on the rescaled drum top, never floating
+      // high or sunk into the dome.
+      const ring = housesRingSpec({ w, h, d, seed: shifted.seed })
+      if (ring.ok && cutY >= ring.y + 0.3) {
+        for (let k = 0; k < 6; k += 1) {
+          const a = (k / 6) * Math.PI * 2 + 0.3
+          dresser.blob(Math.cos(a) * ring.mid, ring.y + 0.18, Math.sin(a) * ring.mid, 0.42, 0.65)
+        }
       }
       dresser.finish()
     }

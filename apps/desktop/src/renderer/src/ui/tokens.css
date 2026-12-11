@@ -122,12 +122,15 @@
   --moki-doc-craft-blue: #007cff;
   --moki-doc-craft-navy: #09377b;
 
-  /* Atlas solarpunk scenery: living green, water and warm sunlit glass.
+  /* Atlas solarpunk scenery: living green, water, warm sunlit glass, pale
+   * stone and timber for the arcologies.
    * Scenery only, never status: leaf stays dusty so it never reads as the
    * mint of done. */
   --moki-atlas-leaf: #6f9a5e;
   --moki-atlas-water: #2a8c9a;
   --moki-atlas-sun: #ffd7a1;
+  --moki-atlas-stone: #e8dcc6;
+  --moki-atlas-timber: #b98a5a;
 
   /* Atlas overlay: floating callouts, leaders, HUD and key. All derived
    * from the accents with color-mix so the overlay follows the theme and

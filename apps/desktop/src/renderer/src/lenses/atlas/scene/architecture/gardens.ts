@@ -193,6 +193,15 @@ export class Dresser {
       })
       if (inst.instanceColor !== null) inst.instanceColor.needsUpdate = true
       inst.castShadow = true
+      // Honest bounds from the instances onto the base geometry: readers
+      // that measure geo bounds (prop clearance) see the real spread, and
+      // frustum culling stops using the origin-centred base shell.
+      inst.computeBoundingBox()
+      inst.computeBoundingSphere()
+      if (inst.boundingBox !== null) {
+        geo.boundingBox = inst.boundingBox.clone()
+        geo.boundingSphere = inst.boundingSphere !== null ? inst.boundingSphere.clone() : null
+      }
       this.group.add(inst)
       // Soft bioluminescent points where the planting is lush enough.
       const nBloom = Math.min(6, Math.floor(this.blobs.length / 6))
@@ -205,6 +214,12 @@ export class Dresser {
           const b = this.blobs[Math.floor(this.rand() * this.blobs.length)]
           m.makeTranslation(b.x, b.y + 0.25, b.z)
           binst.setMatrixAt(i, m)
+        }
+        binst.computeBoundingBox()
+        binst.computeBoundingSphere()
+        if (binst.boundingBox !== null) {
+          bgeo.boundingBox = binst.boundingBox.clone()
+          bgeo.boundingSphere = binst.boundingSphere !== null ? binst.boundingSphere.clone() : null
         }
         this.group.add(binst)
       }

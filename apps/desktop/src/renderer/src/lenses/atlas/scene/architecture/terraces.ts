@@ -22,8 +22,10 @@ export interface Terrace {
   qr: number
 }
 
-/** Terraces below the cut: every plan top that a narrower plan steps back
- * from, plus the roof itself when the solid reaches it. */
+/** Terraces below the cut: every plan top that a narrower plan rises from,
+ * plus the roof itself when the solid reaches it. Touching tiers count:
+ * stacked drums tile continuously, so a tier starting right where the
+ * wider one ends still leaves a planted setback ring. */
 export function terracesBelow(plans: PlanVolume[], cutY: number, h: number): Terrace[] {
   const out: Terrace[] = []
   const rects = plans.filter((p) => p.shape === 'rect' && p.hx > 0.8 && p.hz > 0.8)
@@ -34,7 +36,7 @@ export function terracesBelow(plans: PlanVolume[], cutY: number, h: number): Ter
     let qz = 0
     let stepped = false
     for (const q of rects) {
-      if (q === p || q.shape !== 'rect' || q.y0 < p.y1 - 0.4) continue
+      if (q === p || q.shape !== 'rect' || q.y0 > p.y1 + 0.05) continue
       if (Math.abs(q.cx - p.cx) > p.hx || Math.abs(q.cz - p.cz) > p.hz) continue
       if (q.hx < p.hx - 0.2) {
         stepped = true
@@ -53,7 +55,7 @@ export function terracesBelow(plans: PlanVolume[], cutY: number, h: number): Ter
     let qr = 0
     let stepped = false
     for (const q of rounds) {
-      if (q === p || q.shape !== 'circle' || q.y0 < p.y1 - 0.4) continue
+      if (q === p || q.shape !== 'circle' || q.y0 > p.y1 + 0.05) continue
       if (Math.hypot(q.cx - p.cx, q.cz - p.cz) > Math.max(p.rx, p.rz)) continue
       const qmin = Math.min(q.rx, q.rz)
       if (qmin < Math.min(p.rx, p.rz) - 0.2) {
@@ -93,7 +95,7 @@ export function dressSetbacks(
   for (const t of terracesBelow(plans, cutY, b.h)) {
     if (t.round) {
       const band = t.r - t.qr
-      if (band < 0.3) continue
+      if (band < 0.24) continue
       const mid = t.qr + band / 2
       if (band >= 0.55) {
         for (let k = 0; k < 8; k += 1) {
@@ -107,19 +109,21 @@ export function dressSetbacks(
           dresser.sun(bx, t.y + 0.2, bz, chord * 0.9, 0.26, 0.035, yaw)
         }
       }
-      const n = Math.max(3, Math.floor((mid * Math.PI * 2) / 1.2))
+      const n = Math.max(4, Math.floor((mid * Math.PI * 2) / 0.85))
       for (let k = 0; k < n; k += 1) {
         const a = ((k + rand() * 0.6) / n) * Math.PI * 2
+        // Big clustered crowns on wide rings, same footprint on narrow ones.
+        const wide = band >= 0.9
         puff(
           t.cx + Math.cos(a) * mid,
           t.y + (band >= 0.55 ? 0.5 : 0.32) + rand() * 0.2,
           t.cz + Math.sin(a) * mid,
-          band >= 0.55 ? 0.55 + rand() * 0.3 : 0.32 + rand() * 0.15,
+          wide ? 0.95 + rand() * 0.5 : band >= 0.55 ? 0.75 + rand() * 0.35 : 0.45 + rand() * 0.2,
           0.7
         )
         // Draping blobs nestled against the rim, spilling over the drop.
         if (k % 2 === 0) {
-          puff(t.cx + Math.cos(a) * (t.r + 0.1), t.y + 0.15, t.cz + Math.sin(a) * (t.r + 0.1), 0.4, 0.5)
+          puff(t.cx + Math.cos(a) * (t.r + 0.1), t.y + 0.15, t.cz + Math.sin(a) * (t.r + 0.1), 0.55, 0.5)
         }
       }
       // A glowing seam hugging the riser just under the terrace.
@@ -134,17 +138,27 @@ export function dressSetbacks(
           )
         }
       }
-      if (((t.qr === 0 && t.r > 2.2) || band >= 1.7) && t.y < cutY - 1.0) {
-        dresser.tree(t.cx + (rand() - 0.5), t.y, t.cz + (rand() - 0.5), 0.9 + rand() * 0.4)
+      if (((t.qr === 0 && t.r > 1.8) || band >= 1.4) && t.y < cutY - 1.0) {
+        dresser.tree(t.cx + (rand() - 0.5), t.y, t.cz + (rand() - 0.5), 1.3 + rand() * 0.5)
+        // A second crown on genuinely broad decks so roofs read as forest.
+        if (t.qr === 0 && t.r > 2.8) {
+          dresser.tree(t.cx + 1.2 - rand(), t.y, t.cz + 1.2 - rand(), 1.0 + rand() * 0.4)
+        }
       }
-      for (let v = 0; v < 4; v += 1) {
+      // Hanging curtains: paired vine strips a step apart with canopy
+      // caught mid-drop, so walls read green for a floor or two.
+      for (let v = 0; v < 6; v += 1) {
         const a = (v / 4) * Math.PI * 2 + rand() * 0.5
         const len = Math.min(3.0, t.y - 0.4)
         if (len < 0.6) continue
         const vx = t.cx + Math.cos(a) * (t.r + 0.03)
         const vz = t.cz + Math.sin(a) * (t.r + 0.03)
         dresser.vine(vx, t.y - 0.1, vz, len, 'x')
-        if (t.y - 0.1 - len / 2 > 0.4) puff(vx, t.y - 0.1 - len / 2, vz, 0.4, 0.4)
+        const a2 = a + 0.35 / Math.max(0.5, t.r)
+        const wx = t.cx + Math.cos(a2) * (t.r + 0.03)
+        const wz = t.cz + Math.sin(a2) * (t.r + 0.03)
+        dresser.vine(wx, t.y - 0.25, wz, Math.max(0.6, len - 0.5), 'z')
+        if (t.y - 0.1 - len / 2 > 0.4) puff(vx, t.y - 0.1 - len / 2, vz, 0.55, 0.4)
       }
       continue
     }
@@ -172,28 +186,32 @@ export function dressSetbacks(
         }
       }
       const run = (side.alongX ? t.hx : t.hz) * 2 - 0.7
-      const n = Math.max(1, Math.floor(run / 1.1))
+      const n = Math.max(2, Math.floor(run / 0.8))
       for (let k = 0; k < n; k += 1) {
         const f = n === 1 ? 0.5 : k / (n - 1)
         const span = run / 2 - 0.2
+        // Big clustered crowns on wide bands, same footprint on narrow ones.
+        const s = band >= 0.9 ? 0.9 + rand() * 0.5 : band >= 0.55 ? 0.7 + rand() * 0.35 : 0.45 + rand() * 0.2
         puff(
           side.alongX ? t.cx - span + f * span * 2 : bx,
           t.y + (band >= 0.55 ? 0.5 : 0.32) + rand() * 0.2,
           side.alongX ? bz : t.cz - span + f * span * 2,
-          band >= 0.55 ? 0.5 + rand() * 0.3 : 0.32 + rand() * 0.12,
+          s,
           0.6 + rand() * 0.3
         )
       }
-      // One draper per side, nestled against the step edge.
+      // Drapers on both halves, nestled against the step edge.
       if (run > 1.4) {
         const edge = side.outer + 0.1
-        puff(
-          side.alongX ? t.cx : t.cx + signs[si] * edge,
-          t.y + 0.15,
-          side.alongX ? t.cz + signs[si] * edge : t.cz,
-          0.4,
-          0.5
-        )
+        for (const q of [-0.25, 0.25]) {
+          puff(
+            side.alongX ? t.cx + q * run : t.cx + signs[si] * edge,
+            t.y + 0.15,
+            side.alongX ? t.cz + signs[si] * edge : t.cz + q * run,
+            0.55,
+            0.5
+          )
+        }
       }
     })
     // A glowing seam on the riser under each wide-enough side.
@@ -210,12 +228,14 @@ export function dressSetbacks(
         seam(t.cx - t.hx + 0.01, t.cz, 0.06, Math.max(0.4, t.hz * 2 - 0.5))
       }
     }
-    // A tree where the step is genuinely wide: open roofs and broad decks.
+    // Trees where the step is genuinely wide: open roofs and broad decks.
     const wideX = t.hx - t.qx
     const wideZ = t.hz - t.qz
-    if (((t.qx === 0 && t.qz === 0 && t.hx > 1.8 && t.hz > 1.8) || (wideX >= 1.7 && wideZ >= 1.7)) && t.y < cutY - 1.0) {
-      dresser.tree(t.cx + (rand() - 0.5) * t.hx * 0.5, t.y, t.cz + (rand() - 0.5) * t.hz * 0.5, 0.8 + rand() * 0.4)
+    if (((t.qx === 0 && t.qz === 0 && t.hx > 1.4 && t.hz > 1.4) || (wideX >= 1.2 && wideZ >= 1.2)) && t.y < cutY - 1.0) {
+      dresser.tree(t.cx + (rand() - 0.5) * t.hx * 0.5, t.y, t.cz + (rand() - 0.5) * t.hz * 0.5, 1.3 + rand() * 0.5)
     }
+    // Hanging curtains: each face gets a paired strip and a mid-drop
+    // canopy blob, so walls read green for a floor or two.
     const faces: Array<{ x: number; z: number; facing: 'x' | 'z' }> = [
       { x: t.cx, z: t.cz + t.hz + 0.03, facing: 'z' },
       { x: t.cx - t.hx - 0.03, z: t.cz, facing: 'x' },
@@ -226,7 +246,10 @@ export function dressSetbacks(
       const len = Math.min(3.0, t.y - 0.4)
       if (len < 0.6) continue
       dresser.vine(face.x, t.y - 0.1, face.z, len, face.facing)
-      if (t.y - 0.1 - len / 2 > 0.4) puff(face.x, t.y - 0.1 - len / 2, face.z, 0.4, 0.4)
+      const off = face.facing === 'z' ? 0.35 : 0
+      const off2 = face.facing === 'x' ? 0.35 : 0
+      dresser.vine(face.x + off2, t.y - 0.25, face.z + off, Math.max(0.6, len - 0.5), face.facing)
+      if (t.y - 0.1 - len / 2 > 0.4) puff(face.x, t.y - 0.1 - len / 2, face.z, 0.55, 0.4)
     }
   }
 }

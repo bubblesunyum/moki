@@ -3,13 +3,62 @@ import type { DistrictLayout } from '../layout'
 import { buildCore, type BuildingCtx } from '../buildings'
 import { factoryYard } from '../architecture/yard'
 import { Dresser } from '../architecture/gardens'
+import { vaultCaps, vaultSlope, vaultSurfaceY } from '../architecture/forms-vault'
 import { addSolarSlabs } from '../architecture/energy'
 
-/* Engineering: a solar foundry — photovoltaic skins ride the sawtooth
- * slopes between their rails, light shelves brow the loading doors, the
- * back wall and side aisle carry green walls and a green roof, and the
- * yard works turbines and a sun-glass canopy beside the crane. Everything
- * planted or glazed stays below the status cut. */
+/* Engineering: a solar foundry — photovoltaic slats ride the vault humps
+ * tangent to the glass, light shelves brow the loading doors, the back
+ * wall and side aisle carry green walls and a green roof, vault crowns
+ * and hall roof edges carry planting seated on the actual surface, and
+ * the yard works turbines, a sun-glass canopy and groves beside the
+ * crane. Everything planted or glazed stays below the status cut. */
+
+export interface VaultBlob { x: number; y: number; z: number; s: number }
+export interface VaultPanel { w: number; h: number; d: number; x: number; y: number; z: number; rz: number }
+export interface VaultDressing { crowns: VaultBlob[]; edges: VaultBlob[]; panels: VaultPanel[] }
+
+/** Cut-aware vault dressing, seated on the extruded glass: crown blobs
+ * nestle into the surface, PV slats lie tangent down both flanks, edge
+ * blobs sit on the highest glass (or flat roof past the vaults) under
+ * each spot. Pure, so the seating tests can hold every number. */
+export function factoryVaultLayout(w: number, h: number, d: number, cutY: number): VaultDressing {
+  const crowns: VaultBlob[] = []
+  const edges: VaultBlob[] = []
+  const panels: VaultPanel[] = []
+  const caps = vaultCaps(w, h, d)
+  for (const cap of caps) {
+    const bayW = cap.bayW
+    for (const [fx, fz] of [[-0.18, -0.18], [0.18, 0.18]] as Array<[number, number]>) {
+      const x = cap.cx + fx * bayW
+      const surf = vaultSurfaceY(cap, x)
+      if (surf > cutY - 0.35) continue
+      crowns.push({ x, y: surf + 0.15, z: fz * d, s: 0.45 })
+    }
+    for (const fx of [-0.26, 0, 0.26]) {
+      const x = cap.cx + fx * bayW
+      const surf = vaultSurfaceY(cap, x)
+      const y = surf - 0.02
+      if (y > cutY - 0.05) continue
+      panels.push({ w: bayW * 0.16, h: 0.05, d: d * 0.24, x, y, z: 0, rz: Math.atan(vaultSlope(cap, x)) })
+    }
+  }
+  if (cutY >= 0.6 * h + 0.4) {
+    const nEdge = Math.max(4, Math.floor(w / 1.4))
+    for (let k = 0; k < nEdge; k += 1) {
+      const fx = nEdge === 1 ? 0 : -w / 2 + 0.7 + (k / (nEdge - 1)) * (w - 1.4)
+      for (const sz of [-1, 1]) {
+        let surf = 0.6 * h
+        for (const cap of caps) {
+          if (Math.abs(fx - cap.cx) > cap.bayW / 2) continue
+          surf = Math.max(surf, vaultSurfaceY(cap, fx))
+        }
+        if (surf > cutY - 0.2) continue
+        edges.push({ x: fx, y: surf + 0.12, z: sz * d * 0.42, s: 0.55 + (k % 2) * 0.15 })
+      }
+    }
+  }
+  return { crowns, edges, panels }
+}
 
 export function buildFactory(
   parent: THREE.Group,
@@ -53,6 +102,14 @@ export function buildFactory(
         dresser.blob(fx * w, 0.28 * h + 0.18, -(d / 2 - 0.11 * d), 0.4, 0.55)
       }
     }
+    // Vault crown planting: a canopy pair on each covered vault, each
+    // blob seated on the glass at its own spot, below the cut.
+    // Hall roof edges: canopy rows nesting the vault flanks.
+    {
+      const { crowns, edges } = factoryVaultLayout(w, h, d, cutY)
+      for (const c of crowns) dresser.blob(c.x, c.y, c.z, c.s, 0.6)
+      for (const e of edges) dresser.blob(e.x, e.y, e.z, e.s, 0.6)
+    }
     dresser.finish()
     // Photovoltaic aisle skin: low sun-glass slabs between the vents, on
     // the solid part of the side roof.
@@ -63,28 +120,11 @@ export function buildFactory(
       }
       addSolarSlabs(built.group, aisle, ctx.palette, owned)
     }
-    // Photovoltaic slope skins: one panel pair per tooth, riding proud of
-    // the rails like panels on rails, only once the solid covers the teeth.
-    if (cutY >= 0.82 * h + 0.1) {
-      const teeth = Math.max(2, Math.round(w / 3.2))
-      const bayW = w / teeth
-      const rise = 0.22 * h
-      const slope = Math.hypot(bayW, rise)
-      const tilt = Math.atan2(rise, bayW)
-      const nx = -rise / slope
-      const ny = bayW / slope
-      const slabs: Array<{ w: number; h: number; d: number; x: number; y: number; z: number; rz?: number }> = []
-      for (let t = 0; t < teeth; t += 1) {
-        const x0 = -w / 2 + t * bayW + bayW * 0.01
-        const midX = x0 + bayW / 2
-        for (const zc of [-d * 0.24, d * 0.24]) {
-          slabs.push({
-            w: bayW * 0.94, h: 0.04, d: d * 0.34,
-            x: midX + nx * 0.1, y: 0.71 * h + ny * 0.1, z: zc, rz: tilt
-          })
-        }
-      }
-      addSolarSlabs(built.group, slabs, ctx.palette, owned)
+    // Photovoltaic slope skins: tangent slats stepping down both flanks
+    // of every covered hump — seated on the glass, never hovering.
+    {
+      const { panels } = factoryVaultLayout(w, h, d, cutY)
+      addSolarSlabs(built.group, panels, ctx.palette, owned)
     }
     // Light shelves over the loading doors, clear of piers and the band.
     if (cutY > 0.42 * h + 0.1) {

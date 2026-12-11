@@ -59,7 +59,7 @@ export function buildCompound(
             const p = (t: number): [number, number, number] => [
               Math.cos(a) * Math.cos(t) * domeR,
               yBase + Math.sin(t) * domeR,
-              -0.05 * shifted.d + Math.sin(a) * Math.cos(t) * domeR
+              Math.sin(a) * Math.cos(t) * domeR
             ]
             const [ax, ay, az] = p(t0)
             const [bx, by, bz] = p(t1)
@@ -124,7 +124,10 @@ function gardenCourt(
   owned.push(waterMat)
   const water = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 2.0), waterMat)
   water.rotation.x = -Math.PI / 2
-  water.position.set(court.x, base + 0.26, court.z)
+  // A hair proud of the basin rim so the sheet reads from every angle
+  // without z-fighting it: the solid basin's own top face would otherwise
+  // swallow the water from above.
+  water.position.set(court.x, base + 0.32, court.z)
   district.add(water)
   // Court inlay: two fine rings around the pool.
   const inlay = pavingMaterial(palette, 0.35)
@@ -166,6 +169,13 @@ function gardenCourt(
       const beam = new THREE.BoxGeometry(0.2, 0.18, z1 - z0 + 0.3).toNonIndexed()
       beam.translate(row[k].x, base + 1.89, (z0 + z1) / 2)
       statics.push(beam)
+      // Arch over the bay: a half-torus standing in the YZ plane, feet on
+      // the column caps, so the peristyle reads as an arcade.
+      const span = z1 - z0
+      const arch = new THREE.TorusGeometry(span / 2, 0.09, 6, 14, Math.PI).toNonIndexed()
+      arch.rotateY(Math.PI / 2)
+      arch.translate(row[k].x, base + 1.75, (z0 + z1) / 2)
+      statics.push(arch)
     }
   }
   if (statics.length > 0) {

@@ -1,14 +1,13 @@
 import * as THREE from 'three'
 import type { AtlasPalette } from '../palette'
 import { makeHoloMaterial, makeShellMaterial, statusMain, lin } from './facade'
-import { planCircleAt, planRectAt, type PlanVolume } from './massing'
+import type { PlanVolume } from './massing'
 import type { AtlasBucket } from '../../atlasModel'
 
-/* The hologram half of a building: feature edges of the same massing above
- * the cut at hologram strength, per-volume floor loops following each
- * volume's own plan, a fresnel shell, and the same edges below the cut at
- * a whisper so corners read. Level 0 is edges only, neutral and fainter,
- * over a survey-marked lot with fine hatching. */
+/* The hologram half of a building: a soft glowing volume (fresnel shell
+ * with a low status fill) above the cut, closed by faint outer silhouette
+ * edges — a promise of the building, never a CAD diagram. Level 0 is edges
+ * only, neutral and fainter, over survey brackets marking the lot. */
 
 /** Split massing feature edges into above-cut and below-cut line sets. */
 export function splitEdges(
@@ -58,38 +57,6 @@ export function splitEdges(
     return geo
   }
   return { above: toGeo(above), below: toGeo(below) }
-}
-
-/** Faint floor loops above the cut, one per volume's own plan — the
- * unbuilt floors' ghost. Never the bounding box. */
-export function floorLines(plans: PlanVolume[], cutY: number, step = 1.24): THREE.BufferGeometry | null {
-  const pts: number[] = []
-  for (const plan of plans) {
-    const from = Math.max(plan.y0 + 0.2, cutY + 0.3)
-    for (let y = Math.ceil(from / step) * step; y < plan.y1 - 0.1; y += step) {
-      if (plan.shape === 'rect') {
-        const { cx, cz, hx, hz } = planRectAt(plan, y)
-        pts.push(
-          cx - hx, y, cz - hz, cx + hx, y, cz - hz,
-          cx + hx, y, cz - hz, cx + hx, y, cz + hz,
-          cx + hx, y, cz + hz, cx - hx, y, cz + hz,
-          cx - hx, y, cz + hz, cx - hx, y, cz - hz
-        )
-      } else {
-        const { cx, cz, rx, rz } = planCircleAt(plan, y)
-        const seg = 20
-        for (let i = 0; i < seg; i += 1) {
-          const a0 = (i / seg) * Math.PI * 2
-          const a1 = ((i + 1) / seg) * Math.PI * 2
-          pts.push(cx + Math.cos(a0) * rx, y, cz + Math.sin(a0) * rz, cx + Math.cos(a1) * rx, y, cz + Math.sin(a1) * rz)
-        }
-      }
-    }
-  }
-  if (pts.length === 0) return null
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts), 3))
-  return geo
 }
 
 /** Survey brackets: thin 1px corner Ls marking an unstarted lot. */
@@ -219,13 +186,14 @@ export interface HoloSet {
   owned: THREE.Material[]
 }
 
-/** Full-strength hologram for a started building, neutral + faint for L0.
- * Nothing here is pre-dimmed: city.ts records these values as the base and
- * applies the district dim itself, from the first frame. */
+/** Soft glowing promise of the unbuilt share: faint outer silhouette plus
+ * the fresnel shell — no floor loops, no dense grids. Nothing here is
+ * pre-dimmed: city.ts records these values as the base and applies the
+ * district dim itself, from the first frame. */
 export function addHologram(
   group: THREE.Group,
   massing: THREE.BufferGeometry,
-  plans: PlanVolume[],
+  _plans: PlanVolume[],
   palette: AtlasPalette,
   bucket: AtlasBucket,
   cutY: number,
@@ -247,24 +215,15 @@ export function addHologram(
     group.add(new THREE.LineSegments(surveyBrackets(w, d), brackets))
     return { owned }
   }
-  const { above, below } = splitEdges(massing, cutY)
+  // Wide angle keeps only the hard outer silhouette; the shell carries the
+  // volume so no floor loops or below-cut lines are needed.
+  const { above } = splitEdges(massing, cutY, 55)
   if (above !== null) {
-    const mat = makeHoloMaterial(status, 0.42)
+    const mat = makeHoloMaterial(status, 0.16)
     owned.push(mat)
     group.add(new THREE.LineSegments(above, mat))
-    const floors = floorLines(plans, cutY)
-    if (floors !== null) {
-      const fmat = makeHoloMaterial(status, 0.1)
-      owned.push(fmat)
-      group.add(new THREE.LineSegments(floors, fmat))
-    }
   }
-  if (below !== null) {
-    const mat = makeHoloMaterial(status, 0.12)
-    owned.push(mat)
-    group.add(new THREE.LineSegments(below, mat))
-  }
-  const shell = makeShellMaterial(status)
+  const shell = makeShellMaterial(status, cutY)
   owned.push(shell)
   const shellMesh = new THREE.Mesh(massing, shell)
   shellMesh.renderOrder = 2

@@ -6,7 +6,7 @@ import { Dresser } from '../architecture/gardens'
 import { terracesBelow, dressSetbacks } from '../architecture/terraces'
 import { addCrownSleeve, addSolarSlabs, addTurbine } from '../architecture/energy'
 import { makeHoloMaterial, statusMain } from '../architecture/facade'
-import { rng } from '../architecture/massing'
+import { planCircleAt, rng } from '../architecture/massing'
 
 /* Strategy: twin-mast arcologies in vertical gardens — planted setback
  * rings on the shaft, vine strips down the solid walls, a fitted turbine
@@ -59,18 +59,41 @@ export function buildTower(
       }
     }
     dressSetbacks(dresser, shifted, built.plans, cutY, shifted.seed)
-    // Full-height vertical garden on the ground storey, where the wall
-    // face is guaranteed; setback terraces dress themselves above. The
-    // octagon variant meets the air at its vertices, slabs at their faces.
-    const pick = rng(shifted.seed)()
-    const face = pick < 0.34 ? 0.49 : 0.5
-    const vineLen = Math.min(cutY - 0.7, shifted.h * 0.55)
+    // Vertical garden on the ground drum, where the round wall is widest —
+    // vines hang down the ground storey only, so they never drift beside
+    // a narrower drum above. Drum radius is ~0.485 of half-extent.
+    const faceX = 0.485 * shifted.w - 0.02
+    const faceZ = 0.485 * shifted.d - 0.06
+    const lifts0 = 0.2 * shifted.h
+    const vineLen = Math.min(cutY - 0.7, lifts0 * 0.85)
     if (vineLen > 1.2) {
-      const top = cutY - 0.3
-      dresser.vine(-shifted.w * 0.22, top, face * shifted.d + 0.03, vineLen, 'z')
-      dresser.vine(face * shifted.w + 0.03, top, shifted.d * 0.05, vineLen, 'x')
-      dresser.vine(shifted.w * 0.2, top, -face * shifted.d - 0.03, vineLen, 'z')
-      dresser.blob(-shifted.w * 0.22, top + 0.1, face * shifted.d + 0.03, 0.5, 0.5)
+      const top = Math.min(cutY - 0.3, lifts0 * 0.9)
+      dresser.vine(-shifted.w * 0.22, top, faceZ, vineLen, 'z')
+      dresser.vine(faceX, top, shifted.d * 0.05, vineLen, 'x')
+      dresser.vine(shifted.w * 0.2, top, -faceZ, vineLen, 'z')
+      dresser.blob(-shifted.w * 0.22, top + 0.1, faceZ, 0.5, 0.5)
+    }
+    // Spiral vine band: short strips climbing the drums, each rotated a
+    // half-turn from the last, hugging the drum wall at its own height.
+    // Below the cut only, so the hologram crown stays clean.
+    {
+      const rounds = built.plans.filter((p) => p.shape === 'circle')
+      const phase = rng(shifted.seed * 2.3 + 0.7)() * Math.PI * 2
+      for (let y = 1.4; y < cutY - 0.8; y += 1.5) {
+        const drum = rounds.find((p) => p.shape === 'circle' && y >= p.y0 && y <= p.y1)
+        if (drum === undefined || drum.shape !== 'circle') continue
+        const { rx, rz } = planCircleAt(drum, y)
+        if (rx < 0.9 || rz < 0.9) continue
+        const a = phase + y * 2.1
+        const ca = Math.cos(a)
+        const sa = Math.sin(a)
+        const top = Math.min(y + 0.65, cutY - 0.15)
+        const len = Math.min(1.3, top - 0.5)
+        if (len < 0.6) continue
+        const facing = Math.abs(ca) > Math.abs(sa) ? 'x' : 'z'
+        dresser.vine(ca * (rx + 0.02), top, sa * (rz + 0.02), len, facing as 'x' | 'z')
+        dresser.blob(ca * (rx + 0.02), top + 0.1, sa * (rz + 0.02), 0.55, 0.5)
+      }
     }
     dresser.finish()
     // Lit planter lips and glowing riser seams share one sun-glass mesh.
@@ -82,12 +105,12 @@ export function buildTower(
         bladeR: turbine.bladeR
       })
     }
-    // Turbine crown: vertical-axis sleeves spinning on both masts, once the
-    // solid has grown past the cap slab they rise from.
-    const crownTop = (pick >= 0.67 ? 0.925 : 0.895) * shifted.h + 0.03
+    // Wind crown: vertical-axis sleeves spinning on both drum masts, once
+    // the solid has grown past the cap slab they rise from (0.825h).
+    const crownTop = 0.825 * shifted.h
     if (cutY >= crownTop + 1.25) {
       const orbitR = Math.max(0.06, 0.025 * shifted.w) + 0.1
-      for (const mx of [-0.18 * shifted.w, 0.18 * shifted.w]) {
+      for (const mx of [-0.16 * shifted.w, 0.16 * shifted.w]) {
         addCrownSleeve(built.group, mx, crownTop + 0.6, 0, orbitR, 1.2, ctx.palette, owned, shifted.seed * 6.28 + mx)
       }
     } else {

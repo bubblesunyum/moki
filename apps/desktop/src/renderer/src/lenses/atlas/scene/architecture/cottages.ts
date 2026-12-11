@@ -5,10 +5,11 @@ import type { AtlasPalette } from '../palette'
 import { lin, makeSceneryMaterial } from './facade'
 import { rng } from './massing'
 
-/* The neighbourhood: small dark unlit scenery cottages with gabled roofs
- * lining curved lanes around a small square, in between the real parts.
- * The parts stay the larger, status-lit houses. Fine ridge highlights, one
- * or two tiny warm windows each at very low strength. */
+/* The neighbourhood: small dark unlit scenery cottages — round drums with
+ * turf dome caps lining curved lanes around a small square, in between
+ * the real parts. The parts stay the larger, status-lit houses. Fine
+ * sun-lit dome crowns, one or two tiny warm windows each at very low
+ * strength. */
 
 export interface CottageSpot {
   x: number
@@ -96,7 +97,7 @@ export function addCottages(
   const rand = rng(hashId(layout.slug) * 11.1 + 0.9)
   // A fifth smaller and a third darker than before: the parts stay the
   // larger, status-lit houses; the neighbourhood stays scenery. Roofs go
-  // planted leaf with a sun-lit ridge and eave boards, never status mint.
+  // planted leaf with a sun-lit dome crown, never status mint.
   const wallMat = makeSceneryMaterial(palette, 0.072)
   owned.push(wallMat)
   const roofMat = new THREE.MeshStandardMaterial({
@@ -105,18 +106,8 @@ export function addCottages(
     metalness: 0
   })
   owned.push(roofMat)
-  const trimMat = new THREE.MeshStandardMaterial({
-    color: lin(palette.sun).multiplyScalar(0.4),
-    roughness: 0.9,
-    metalness: 0,
-    emissive: lin(palette.sun).multiplyScalar(0.25),
-    emissiveIntensity: 1
-  })
-  owned.push(trimMat)
   const bodies: THREE.BufferGeometry[] = []
   const roofs: THREE.BufferGeometry[] = []
-  const trims: THREE.BufferGeometry[] = []
-  const ridgePts: number[] = []
   const wins: THREE.BufferGeometry[] = []
   const m = new THREE.Matrix4()
   const place = (geo: THREE.BufferGeometry, x: number, y: number, z: number, ry: number): void => {
@@ -129,51 +120,25 @@ export function addCottages(
     const bh = (1.6 + rand() * 0.4) * 0.8
     const bd = (2.2 + rand() * 0.6) * 0.8
     const rise = (0.8 + rand() * 0.3) * 0.8
-    const body = new THREE.BoxGeometry(bw, bh, bd).toNonIndexed()
+    // Round cottage drum: an elliptical cylinder, windows hug its face.
+    const body = new THREE.CylinderGeometry(1, 1, bh, 14).toNonIndexed()
+    body.scale(bw / 2, 1, bd / 2)
     body.translate(0, bh / 2, 0)
     place(body, s.x, base, s.z, s.ry)
     bodies.push(body)
-    // Gable ends: close the wall up to the ridge at both ends.
-    for (const end of [1, -1]) {
-      const gable = new THREE.BufferGeometry()
-      const x = (end * bw) / 2
-      gable.setAttribute(
-        'position',
-        new THREE.BufferAttribute(
-          new Float32Array([x, bh, (end * bd) / 2, x, bh, (-end * bd) / 2, x, bh + rise, 0]),
-          3
-        )
-      )
-      gable.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2))
-      gable.computeVertexNormals()
-      place(gable, s.x, base, s.z, s.ry)
-      bodies.push(gable)
-    }
-    // Pitched roof: two slabs meeting at the ridge (ridge along x).
-    const slopeLen = Math.hypot(bd / 2, rise)
-    const ang = Math.atan2(rise, bd / 2)
-    for (const side of [1, -1]) {
-      const slab = new THREE.BoxGeometry(bw + 0.24, 0.09, slopeLen + 0.12).toNonIndexed()
-      slab.rotateX(side * ang)
-      slab.translate(0, bh + rise / 2, (side * bd) / 4)
-      place(slab, s.x, base, s.z, s.ry)
-      roofs.push(slab)
-    }
-    const r0 = new THREE.Vector3(-bw / 2 - 0.08, bh + rise + 0.05, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), s.ry)
-    const r1 = new THREE.Vector3(bw / 2 + 0.08, bh + rise + 0.05, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), s.ry)
-    ridgePts.push(s.x + r0.x, base + r0.y, s.z + r0.z, s.x + r1.x, base + r1.y, s.z + r1.z)
-    // Sun-lit eave boards under both eaves.
-    for (const side of [1, -1]) {
-      const eave = new THREE.BoxGeometry(bw + 0.26, 0.08, 0.12).toNonIndexed()
-      eave.translate(0, bh - 0.02, side * (bd / 2 - 0.02))
-      place(eave, s.x, base, s.z, s.ry)
-      trims.push(eave)
-    }
-    // One or two tiny warm windows, far quieter than a part.
+    // Turf dome cap with a small overhang, planted leaf like before.
+    const cap = new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2).toNonIndexed()
+    cap.scale(bw / 2 + 0.12, rise, bd / 2 + 0.12)
+    cap.translate(0, bh, 0)
+    place(cap, s.x, base, s.z, s.ry)
+    roofs.push(cap)
+    // One or two tiny warm windows, set onto the drum's curved face —
+    // each pane sinks a hair into the wall so it never floats.
     const count = rand() < 0.35 ? 1 : 2
     for (const wx of cottageWindowXs(bw, count)) {
+      const surf = (bd / 2) * Math.sqrt(Math.max(0.05, 1 - (2 * wx / bw) ** 2))
       const pane = new THREE.PlaneGeometry(0.32, 0.42).toNonIndexed()
-      pane.translate(wx, 0.95, bd / 2 + 0.02)
+      pane.translate(wx, 0.95, surf - 0.02)
       place(pane, s.x, base, s.z, s.ry)
       wins.push(pane)
     }
@@ -207,24 +172,6 @@ export function addCottages(
     const mesh = new THREE.Mesh(roofGeo, roofMat)
     mesh.castShadow = true
     district.add(mesh)
-  }
-  const trimGeo = mergeAll(trims)
-  if (trimGeo !== null) {
-    const mesh = new THREE.Mesh(trimGeo, trimMat)
-    district.add(mesh)
-  }
-  if (ridgePts.length > 0) {
-    const ridgeGeo = new THREE.BufferGeometry()
-    ridgeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ridgePts), 3))
-    const ridgeMat = new THREE.LineBasicMaterial({
-      color: lin(palette.sun).multiplyScalar(0.5),
-      transparent: true,
-      opacity: 0.4,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    })
-    owned.push(ridgeMat)
-    district.add(new THREE.LineSegments(ridgeGeo, ridgeMat))
   }
   const winGeo = mergeAll(wins)
   if (winGeo !== null) {

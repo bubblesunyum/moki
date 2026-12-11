@@ -6,7 +6,7 @@ import type { AtlasBucket } from '../../atlasModel'
 import { planForm } from './forms'
 import { clusterStackTiers } from './forms'
 import { KIND_FACADE, KIND_ROOF, KIND_TRIM, type PlanVolume } from './massing'
-import { floorLines, splitEdges, surveyBrackets, surveyHatch } from './hologram'
+import { addHologram, splitEdges, surveyBrackets, surveyHatch } from './hologram'
 import { compoundWall, housesGreen, type WallSegment } from './grounds'
 import { addCottages, cottageWindowXs } from './cottages'
 import { bridgeGeometry, findBridges } from './bridges'
@@ -15,7 +15,7 @@ import { scatterInRadius, type PropSpot } from './props'
 import { towerPlaza } from './plaza'
 import { factoryYard } from './yard'
 import { readPalette } from '../palette'
-import { lin } from './facade'
+import { lin, makeShellMaterial, makeSolidMaterial } from './facade'
 import { buildAtlasTiles } from '../../atlasModel'
 import { buildAtlasAreas } from '../../atlasAreas'
 import { GREATER_BETA } from '../../sources'
@@ -154,27 +154,61 @@ describe('cut hologram', () => {
     }
   })
 
-  it('draws floor loops per volume, only above the cut', () => {
-    const plan = planForm('tower', buildingOf(0.4), 0)
-    const cutY = buildingOf(0.4).h * 0.5
-    const lines = floorLines(plan.plans, cutY)
-    expect(lines).not.toBeNull()
-    const pos = lines?.getAttribute('position')
-    if (pos !== undefined) {
+  it('keeps the to-build read to a faint shell, not a wireframe grid', () => {
+    // The hologram is a soft glowing volume plus one faint outer silhouette:
+    // no per-volume floor loops stacked above the cut.
+    const b = buildingOf(0.4)
+    const plan = planForm('tower', b, 0)
+    const cutY = b.h * b.level
+    const group = new THREE.Group()
+    addHologram(group, plan.geo, plan.plans, readPalette(), 'progress', cutY, b.w, b.d)
+    const lines = group.children.filter((c) => (c as THREE.LineSegments).isLineSegments === true)
+    expect(lines.length).toBeLessThanOrEqual(1)
+    for (const line of lines) {
+      const pos = (line as THREE.LineSegments).geometry.getAttribute('position')
       for (let i = 0; i < pos.count; i += 1) expect(pos.getY(i)).toBeGreaterThan(cutY)
     }
-    // Loops hug the octagon, not the bounding box.
-    const b = buildingOf(0.4)
-    if (pos !== undefined) {
-      for (let i = 0; i < pos.count; i += 1) {
-        expect(Math.abs(pos.getX(i))).toBeLessThanOrEqual(b.w / 2 + 0.01)
-        expect(Math.abs(pos.getZ(i))).toBeLessThanOrEqual(b.d / 2 + 0.01)
-      }
-    }
-    lines?.dispose()
+    const shells = group.children.filter((c) => (c as THREE.Mesh).isMesh === true)
+    expect(shells).toHaveLength(1)
     plan.geo.dispose()
     expect(surveyBrackets(6, 6).getAttribute('position').count).toBeGreaterThan(0)
     expect(surveyHatch(6, 6).getAttribute('position').count).toBeGreaterThan(0)
+  })
+
+  it('gates the cut rim to walls so done roofs never bloom in status', () => {
+    // The rim once added uStatusC*rim on every face: with level 1 the top
+    // face sits at cutY with fwidth 0, rim 1, and the whole roof glowed.
+    const { material } = makeSolidMaterial(readPalette(), 'done', 0.5, 0.4, 0, 10)
+    const fake = { vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>\n#include <roughnessmap_fragment>\n#include <emissivemap_fragment>', uniforms: {} as Record<string, { value: unknown }> }
+    ;(material.onBeforeCompile as unknown as (s: typeof fake) => void)(fake)
+    expect(fake.fragmentShader).toContain('uCutY - ly)) * wallness')
+    expect(fake.fragmentShader).not.toContain('rim * (0.25')
+    material.dispose()
+  })
+
+  it('discards the hologram shell below the cut, at the building cut', () => {
+    // The shell spans the whole massing; without the discard its fill
+    // washes the built half in status through the depth test.
+    const palette = readPalette()
+    const shell = makeShellMaterial(palette.cyan, 7.5)
+    const fake = { vertexShader: '#include <common>\n#include <begin_vertex>\n#include <fog_vertex>', fragmentShader: '#include <common>\n#include <color_fragment>', uniforms: {} as Record<string, { value: unknown }> }
+    ;(shell.onBeforeCompile as unknown as (s: typeof fake) => void)(fake)
+    expect(fake.fragmentShader).toContain('uCutY')
+    expect(fake.fragmentShader).toContain('discard')
+    expect((fake.uniforms.uCutY.value as number)).toBeCloseTo(7.5, 9)
+    shell.dispose()
+    // End to end: the shell over a half-built massing carries that cut.
+    const b = buildingOf(0.4)
+    const plan = planForm('tower', b, 0)
+    const cutY = b.h * b.level
+    const group = new THREE.Group()
+    addHologram(group, plan.geo, plan.plans, palette, 'progress', cutY, b.w, b.d)
+    const mesh = group.children.find((c) => (c as THREE.Mesh).isMesh === true) as THREE.Mesh
+    const mat = mesh.material as THREE.MeshBasicMaterial
+    const fake2 = { vertexShader: fake.vertexShader, fragmentShader: '#include <common>\n#include <color_fragment>', uniforms: {} as Record<string, { value: unknown }> }
+    ;(mat.onBeforeCompile as unknown as (s: typeof fake2) => void)(fake2)
+    expect((fake2.uniforms.uCutY.value as number)).toBeCloseTo(cutY, 9)
+    plan.geo.dispose()
   })
 
   it('recesses the factory hall so trim stands proud without leaving the box', () => {

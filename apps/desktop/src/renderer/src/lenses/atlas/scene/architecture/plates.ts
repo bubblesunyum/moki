@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { AtlasPalette } from '../palette'
+import { mix } from '../palette'
 import { lin, statusMain } from './facade'
 import { planCircleAt, planRectAt, rng, type PlanVolume } from './massing'
 
@@ -53,7 +54,7 @@ export function addPlates(
           vec2 gp = abs(fract(vPlate.xz / 1.24) - 0.5);
           vec2 gw = fwidth(vPlate.xz) * 1.5 + 1e-4;
           float line = 1.0 - smoothstep(0.0, gw.x + 0.012, min(gp.x, gp.y) * 1.24 - 0.012);
-          diffuseColor.rgb += uGrid * line * 0.08;
+          diffuseColor.rgb += uGrid * line * 0.04;
         }`
       )
   }
@@ -125,10 +126,12 @@ export function addPlates(
   }
   const edgeGeo = new THREE.BufferGeometry()
   edgeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(edgePts), 3))
+  // Slim warm-lit rim: the status hue leaned toward sun so the section
+  // reads lit, never neon.
   const edgeMat = new THREE.LineBasicMaterial({
-    color: status.clone(),
+    color: mix(status, lin(palette.sun), 0.35),
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.6,
     blending: THREE.AdditiveBlending,
     depthWrite: false
   })

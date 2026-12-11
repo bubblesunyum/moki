@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { PLINTH_TOP, hashId, type DistrictLayout } from '../layout'
 import type { AtlasPalette } from '../palette'
 import { makeSceneryMaterial } from './facade'
+import { Dresser } from './gardens'
 import { addTurbine, pvCellMaterial, timberMaterial } from './energy'
 import { footprintsOf, mergeBoxes, outlined, scatterOnPlinth, type Footprint, type PropSpot } from './props'
 
@@ -122,6 +123,28 @@ export function factoryYard(
   owned.push(rackEdge.material as THREE.Material)
   // Clean-energy corner beside the crane: turbines and a solar canopy.
   const energySpots = addYardEnergy(district, layout, feet, tankSpots, { cz, span, rackZ, rackLen, bx, bz }, palette, owned)
+  // Yard groves: a few big clustered planter masses where the working
+  // yard leaves room — beds with overflowing canopy and one small tree.
+  {
+    const grown: Footprint[] = [
+      ...feet,
+      ...tankSpots.map((t) => ({ x: t.x, z: t.z, hw: 1.4, hd: 1.4 })),
+      ...energySpots.map((s) => ({ x: s.x, z: s.z, hw: 1.6, hd: 1.6 })),
+      { x: 0, z: cz, hw: span / 2 + 1, hd: 1 },
+      { x: 0, z: rackZ, hw: rackLen / 2 + 0.5, hd: 0.8 }
+    ]
+    const groves = scatterOnPlinth(layout, hashId(layout.slug) * 4.7 + 2.1, 4, grown, 2.2, 3.0)
+    // One dresser per grove: each grove merges into its own meshes, so no
+    // single mesh ever spans across a part footprint.
+    for (const [gi, g] of groves.entries()) {
+      const dresser = new Dresser(district, palette, owned, hashId(layout.slug) * 6.1 + gi * 0.37 + 0.4)
+      dresser.bed(g.x, base + 0.15, g.z, 1.5, 0.5, 0.3)
+      dresser.blob(g.x - 0.45, base + 0.7, g.z, 0.7, 0.6)
+      dresser.blob(g.x + 0.35, base + 0.85, g.z + 0.1, 0.8, 0.65)
+      dresser.tree(g.x + 0.1, base + 0.2, g.z - 0.1, 0.9)
+      dresser.finish()
+    }
+  }
   return [...tankSpots.map((t) => ({ x: t.x, z: t.z, hw: 1.4, hd: 1.4 })), ...energySpots]
 }
 

@@ -55,9 +55,9 @@ export function buildCluster(
     const bridge = new THREE.Mesh(spec.geo, solid.material)
     bridge.position.set(spec.x - shifted[ai].x, spec.y, spec.z - shifted[ai].z)
     built[ai].group.add(bridge)
-    // A planted walk: soil rails along both edges with a canopy row, all
-    // below the cut the bridge already checked. Rails sit on the deck with
-    // their ends rooted in both walls.
+    // A planted garden deck: soil rails along both edges with a double
+    // canopy row, all below the cut the bridge already checked. Rails sit
+    // on the deck with their ends rooted in both walls.
     const dresser = dresserOf(ai)
     const a = shifted[ai]
     const alongX = Math.abs(shifted[bi].z - a.z) < Math.min(a.d, shifted[bi].d) / 2
@@ -70,11 +70,12 @@ export function buildCluster(
       const px = alongX ? bx : bx + side * 0.48
       const pz = alongX ? bz + side * 0.48 : bz
       dresser.bed(px, spec.y + 0.32, pz, alongX ? run : 0.22, alongX ? 0.22 : run, 0.2)
-      dresser.sun(px, spec.y + 0.44, pz, alongX ? run * 0.92 : 0.18, alongX ? 0.18 : run * 0.92, 0.035)
-      const n = Math.max(1, Math.floor(run / 1.0))
+      dresser.sun(px, spec.y + 0.44, pz, alongX ? run * 0.92 : 0.2, alongX ? 0.2 : run * 0.92, 0.035)
+      const n = Math.max(2, Math.floor(run / 0.8))
       for (let k = 0; k < n; k += 1) {
         const f = n === 1 ? 0 : (k / (n - 1) - 0.5) * (run - 0.4)
-        dresser.blob(alongX ? bx + f : px, spec.y + 0.48, alongX ? pz : bz + f, 0.3, 0.6)
+        dresser.blob(alongX ? bx + f : px, spec.y + 0.52, alongX ? pz : bz + f, 0.42, 0.6)
+        dresser.blob(alongX ? bx + f * 0.5 : px, spec.y + 0.3, alongX ? pz : bz + f * 0.5, 0.3, 0.5)
       }
     }
   })
