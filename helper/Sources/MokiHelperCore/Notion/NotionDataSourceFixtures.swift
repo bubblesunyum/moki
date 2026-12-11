@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Data source fixtures (GREATER Components)
 //
 // Canned 13-row data source for `MOKI_FIXTURES=1` (UI work, screenshots):
-// no network, no Keychain touch. Returned for ANY data source id — the
+// no network, no secret-store touch. Returned for ANY data source id — the
 // id only selects the shape, and there is exactly one canned shape.
 //
 // Glance / Up next / Depends on come from `.tmp/atlas-rows.md` (Depends on

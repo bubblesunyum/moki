@@ -5,7 +5,7 @@ import Foundation
 // Under `MOKI_FIXTURES=1` the helper serves canned rows with no network —
 // and must also be hermetic for auth: `craftConnect.save` /
 // `craftConnect.signOut` in fixtures mode flip this in-memory flag instead
-// of touching the real credential file or Keychain. Both fixture list paths
+// of touching the real credential file or secret store. Both fixture list paths
 // consult it (`CraftService.listRecents` and the fixture
 // `docs.listRecents` craft section), so a fixtures sign-out settles into
 // signed-out and a fixtures save restores rows. Live paths never consult

@@ -142,7 +142,7 @@ public func docsListRecentsHandler(service: DocsRecentsService) -> @Sendable (JS
     }
 }
 
-/// Canned per-source rows for `MOKI_FIXTURES=1`: no network, no Keychain
+/// Canned per-source rows for `MOKI_FIXTURES=1`: no network, no secret store
 /// touch. Drive and Notion mirror the existing fixture builders; Craft
 /// serves the canonical `DocsFixtures` table (same `s/…` rows the wired
 /// `CraftService` serves under fixtures) so pins and byte-agreement hold

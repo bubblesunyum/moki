@@ -5,7 +5,7 @@ import Foundation
 // Under `MOKI_FIXTURES=1` the helper serves canned rows with no network —
 // and must also be hermetic for auth: `notion.setToken` / `notion.signOut`
 // in fixtures mode flip this in-memory flag instead of touching the real
-// Keychain. Both fixture list paths consult it (`NotionService.listRecents`
+// secret store. Both fixture list paths consult it (`NotionService.listRecents`
 // and the fixture `docs.listRecents` notion section), so a fixtures
 // sign-out settles into signed-out and a fixtures set-token restores rows.
 // Live paths never consult this state.

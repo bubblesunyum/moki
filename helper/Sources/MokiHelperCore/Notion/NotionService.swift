@@ -39,7 +39,7 @@ public struct NotionService: Sendable {
     public func listRecents() async throws -> NotionRecentsResult {
         if fixtures {
             // Hermetic fixture auth: a fixtures sign-out flips the
-            // in-memory flag (never the Keychain), and the signed-out
+            // in-memory flag (never the secret store), and the signed-out
             // state travels as an envelope — same shape as live.
             if await NotionFixtureAuthState.shared.isSignedOut() {
                 return NotionRecentsResult(status: .signedOut, items: [])
@@ -117,7 +117,7 @@ public struct NotionService: Sendable {
     }
 
     /// Store a pasted integration token. Blank input is a caller bug →
-    /// `InvalidParamsError`, never a Keychain write. The token is never
+    /// `InvalidParamsError`, never a secret-store write. The token is never
     /// echoed back.
     public func setToken(_ token: String) async throws -> NotionOK {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -126,7 +126,7 @@ public struct NotionService: Sendable {
         }
         if fixtures {
             // Hermetic: clear the in-memory signed-out flag without
-            // writing the real Keychain — a token pasted in a fixtures
+            // writing the real secret store — a token pasted in a fixtures
             // session restores rows and is forgotten with the process.
             await NotionFixtureAuthState.shared.setSignedOut(false)
             return NotionOK()
@@ -242,7 +242,7 @@ extension RPCServer {
 // MARK: - Fixtures
 
 /// Canned 12-row recents for `MOKI_FIXTURES=1` (UI work, screenshots): no
-/// network, no Keychain touch.
+/// network, no secret-store touch.
 ///
 /// Canonical mirror: ids/titles/URLs match the renderer's DOC_FIXTURES
 /// notion section (lenses/docs/fixtures.ts) row-for-row — the two sides
