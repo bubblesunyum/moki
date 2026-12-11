@@ -7,6 +7,8 @@ import { planForm } from './architecture/forms'
 import { makeInteriorMaterial, makeSolidMaterial, tickSolid } from './architecture/facade'
 import { addHologram, makeBeaconDot, makeBeaconStrip } from './architecture/hologram'
 import { addPlates } from './architecture/plates'
+import { BEACON_LIFT, roofTop } from './architecture/roofline'
+import type { PlanVolume } from './architecture/massing'
 
 /* One part = one building: the full silhouette always exists as a massing.
  * The lower fraction is SOLID up to the status cut, closed by a floor plate
@@ -27,6 +29,8 @@ export interface BuiltBuilding {
   solid: THREE.Mesh | null
   /** Every material this building owns — the stage disposes them all. */
   owned: THREE.Material[]
+  /** Massing plans, so districts can dress solid terraces without rebuilds. */
+  plans: PlanVolume[]
   beaconY: number
 }
 
@@ -46,8 +50,8 @@ export function buildCore(
 
   const plan = planForm(form, b, index)
   const massing = plan.geo
-  massing.computeBoundingBox()
-  const topY = Math.min(b.h, massing.boundingBox?.max.y ?? b.h)
+  // fillHeight stretches every silhouette to exactly h: the one roofline.
+  const topY = roofTop(form, b)
 
   let solid: THREE.Mesh | null = null
   if (b.level > 0.001) {
@@ -96,7 +100,7 @@ export function buildCore(
     // part's centre x/z — the same x/z the callout leader lands on.
     // Full strength; city.ts dims and pulses from the base.
     const dot = makeBeaconDot(ctx.palette.amber)
-    beaconY = topY + 0.6
+    beaconY = topY + BEACON_LIFT
     dot.position.set(0, beaconY, 0)
     group.add(dot)
     owned.push(dot.material as THREE.Material)
@@ -106,5 +110,5 @@ export function buildCore(
     owned.push(strip.material as THREE.Material)
   }
   parent.add(group)
-  return { group, solid, owned, beaconY }
+  return { group, solid, owned, plans: plan.plans, beaconY }
 }

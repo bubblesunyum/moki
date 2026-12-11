@@ -95,13 +95,27 @@ export function addCottages(
   const spots = precomputed ?? cottageSpots(layout.halfW - 1, layout.halfD - 1, hashId(layout.slug) * 5.3 + 0.4, feet)
   const rand = rng(hashId(layout.slug) * 11.1 + 0.9)
   // A fifth smaller and a third darker than before: the parts stay the
-  // larger, status-lit houses; the neighbourhood stays scenery.
+  // larger, status-lit houses; the neighbourhood stays scenery. Roofs go
+  // planted leaf with a sun-lit ridge and eave boards, never status mint.
   const wallMat = makeSceneryMaterial(palette, 0.072)
   owned.push(wallMat)
-  const roofMat = makeSceneryMaterial(palette, 0.11)
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: lin(palette.leaf).multiplyScalar(0.3),
+    roughness: 0.95,
+    metalness: 0
+  })
   owned.push(roofMat)
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: lin(palette.sun).multiplyScalar(0.4),
+    roughness: 0.9,
+    metalness: 0,
+    emissive: lin(palette.sun).multiplyScalar(0.25),
+    emissiveIntensity: 1
+  })
+  owned.push(trimMat)
   const bodies: THREE.BufferGeometry[] = []
   const roofs: THREE.BufferGeometry[] = []
+  const trims: THREE.BufferGeometry[] = []
   const ridgePts: number[] = []
   const wins: THREE.BufferGeometry[] = []
   const m = new THREE.Matrix4()
@@ -148,6 +162,13 @@ export function addCottages(
     const r0 = new THREE.Vector3(-bw / 2 - 0.08, bh + rise + 0.05, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), s.ry)
     const r1 = new THREE.Vector3(bw / 2 + 0.08, bh + rise + 0.05, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), s.ry)
     ridgePts.push(s.x + r0.x, base + r0.y, s.z + r0.z, s.x + r1.x, base + r1.y, s.z + r1.z)
+    // Sun-lit eave boards under both eaves.
+    for (const side of [1, -1]) {
+      const eave = new THREE.BoxGeometry(bw + 0.26, 0.08, 0.12).toNonIndexed()
+      eave.translate(0, bh - 0.02, side * (bd / 2 - 0.02))
+      place(eave, s.x, base, s.z, s.ry)
+      trims.push(eave)
+    }
     // One or two tiny warm windows, far quieter than a part.
     const count = rand() < 0.35 ? 1 : 2
     for (const wx of cottageWindowXs(bw, count)) {
@@ -187,13 +208,18 @@ export function addCottages(
     mesh.castShadow = true
     district.add(mesh)
   }
+  const trimGeo = mergeAll(trims)
+  if (trimGeo !== null) {
+    const mesh = new THREE.Mesh(trimGeo, trimMat)
+    district.add(mesh)
+  }
   if (ridgePts.length > 0) {
     const ridgeGeo = new THREE.BufferGeometry()
     ridgeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ridgePts), 3))
     const ridgeMat = new THREE.LineBasicMaterial({
-      color: lin(palette.ink).multiplyScalar(0.55),
+      color: lin(palette.sun).multiplyScalar(0.5),
       transparent: true,
-      opacity: 0.35,
+      opacity: 0.4,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     })

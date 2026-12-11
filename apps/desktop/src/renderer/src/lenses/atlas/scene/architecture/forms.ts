@@ -1,7 +1,9 @@
+import * as THREE from 'three'
 import type { PlacedBuilding } from '../layout'
 import type { DistrictForm } from '../../atlasAreas'
 import {
   KIND_FACADE,
+  KIND_ROOF,
   KIND_TRIM,
   boxVolume,
   coneVolume,
@@ -11,6 +13,7 @@ import {
   mergeMassing,
   rng,
   sawtoothVolume,
+  tagKind,
   type Massing,
   type Vol
 } from './massing'
@@ -66,6 +69,13 @@ function towerPlan(b: PlacedBuilding): FormPlan {
     parts.push(boxVolume(crownW * w, 0.06 * h, crownW * d, pick < 0.67 ? 0 : -0.2 * w, (crownBase + 0.03) * h, 0))
   }
   parts.push(boxVolume(0.46 * w, 0.015 * h, 0.46 * d, 0, (crownBase + 0.0675) * h, 0, KIND_TRIM, KIND_TRIM))
+  // Twin arcology masts: every Strategy tower reads as a pair, and the
+  // terrace disc below them is the sky-garden plate the dresser plants.
+  const discR = 0.33 * Math.min(w, d)
+  parts.push(cylVolume(1, 1, 0.02 * h, 8, 0, 0.68 * h, 0, KIND_TRIM, KIND_TRIM, discR, discR))
+  for (const mx of [-0.18 * w, 0.18 * w]) {
+    parts.push(cylVolume(Math.max(0.05, 0.02 * w), Math.max(0.06, 0.025 * w), 0.17 * h, 8, mx, 0.885 * h, 0, KIND_TRIM, KIND_TRIM))
+  }
   const spireBase = crownBase + 0.075
   const spireH = Math.max(0.02 * h, h - spireBase * h)
   parts.push(cylVolume(0.012, Math.max(0.05, 0.035 * w), spireH, 8, 0, spireBase * h + spireH / 2, 0, KIND_TRIM, KIND_TRIM))
@@ -165,6 +175,25 @@ function factoryPlan(b: PlacedBuilding): FormPlan {
   for (let i = 0; i < teeth; i += 1) {
     parts.push(sawtoothVolume(bayW * 0.98, 0.22 * h, d * 0.96, -w / 2 + i * bayW + bayW * 0.01, 0.6 * h, -1))
   }
+  // Photovoltaic rails riding each sawtooth slope: thin roof-kind battens
+  // with no plan, so they never grow plates or floor loops — the sun-glass
+  // skins the energy dresser lays between them carry the glow.
+  {
+    const rise = 0.22 * h
+    const run = bayW * 0.98
+    const slope = Math.hypot(run, rise)
+    const tilt = Math.atan2(rise, run)
+    for (let i = 0; i < teeth; i += 1) {
+      const x0 = -w / 2 + i * bayW + bayW * 0.01
+      const midX = x0 + run / 2
+      for (const zc of [-d * 0.24, d * 0.24]) {
+        const batten = new THREE.BoxGeometry(slope + 0.02, 0.045, d * 0.38)
+        batten.rotateZ(tilt)
+        batten.translate(midX, 0.71 * h + 0.05, zc)
+        parts.push({ geo: tagKind(batten, KIND_ROOF), plan: null })
+      }
+    }
+  }
   // Lower side aisle on the yard (-z) side, with vent boxes on top so the
   // flat roof is not an empty slab.
   parts.push(boxVolume(0.96 * w, 0.28 * h, 0.2 * d, 0, 0.14 * h, -(d / 2 - 0.11 * d)))
@@ -192,7 +221,10 @@ function housesPlan(b: PlacedBuilding): FormPlan {
     boxVolume(w, 0.5 * h, d, 0, 0.25 * h, 0),
     gableVolume(w, 0.28 * h, d, 0.5 * h),
     boxVolume(0.12 * w, 0.3 * h, 0.14 * d, 0.28 * w, 0.65 * h, 0.1 * d, KIND_TRIM, KIND_TRIM),
-    boxVolume(0.4 * w, 0.05 * h, 0.14 * d, 0, 0.025 * h, d / 2 - 0.07 * d, KIND_TRIM, KIND_TRIM)
+    boxVolume(0.4 * w, 0.05 * h, 0.14 * d, 0, 0.025 * h, d / 2 - 0.07 * d, KIND_TRIM, KIND_TRIM),
+    // Lean-to glasshouse on the sun face: facade glass, front flush with
+    // the porch line, never past the box; clear of the entry bed.
+    boxVolume(0.4 * w, 0.22 * h, 0.12 * d, 0.2 * w, 0.11 * h, d / 2 - 0.06 * d, KIND_FACADE, KIND_ROOF)
   ]
   const { geo, plans } = mergeMassing(parts)
   return { geo, plans, style: 1 }

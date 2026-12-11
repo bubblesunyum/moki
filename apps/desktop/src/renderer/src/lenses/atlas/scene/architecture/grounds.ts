@@ -4,6 +4,7 @@ import type { AtlasPalette } from '../palette'
 import { lin, makeSceneryMaterial, sceneryDark } from './facade'
 import { rng } from './massing'
 import { addCottages, cottageFootprints, cottageSpots, laneLines, type CottageSpot } from './cottages'
+import { addSeedDome, domeSpot, orchardRows } from './grove'
 import { footprintsOf, lampMaterial, mergeBoxes, outlined, pavingMaterial, scatterOnPlinth } from './props'
 
 /* The houses green and the compound wall: soft landscape and boundary
@@ -63,10 +64,11 @@ export function housesGreen(
   const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.8, 8), fountainMat)
   jet.position.y = base + 0.6
   district.add(jet)
-  // Fine paving rings around the square.
+  // Fine paving rings inside the square, clearly separated from each
+  // other and its edge — never doubling the green's rim.
   const ringMat = pavingMaterial(palette, 0.4)
   owned.push(ringMat)
-  for (const r of [2.0, 2.9]) {
+  for (const r of [1.6, 2.3]) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.07, r, 64), ringMat)
     ring.rotation.x = -Math.PI / 2
     ring.position.y = base + 0.03
@@ -91,26 +93,36 @@ export function housesGreen(
   const feet = footprintsOf(layout)
   const fountain = { x: 0, z: 0, hw: 3.6, hd: 3.6 }
   const cottagePlanned = cottageSpots(layout.halfW - 1, layout.halfD - 1, seed * 5.3 + 0.4, feet)
+  const treeAvoid = [...feet, fountain, ...cottageFootprints(cottagePlanned)]
+  const dome = domeSpot(layout, seed, treeAvoid)
+  const domeRect = dome === null ? [] : [{ x: dome.x, z: dome.z, hw: 1.6, hd: 1.6 }]
   const treeSpots = scatterOnPlinth(
     layout,
     seed * 3.1 + 0.7,
     14 + Math.floor(seed * 10),
-    [...feet, fountain, ...cottageFootprints(cottagePlanned)],
+    [...treeAvoid, ...domeRect],
     1.2,
     1.5
   )
+  // Orchard rows in the free wedges, held to the same clearances.
+  const orchard = orchardRows(
+    layout,
+    [...treeAvoid, ...domeRect],
+    [...treeSpots, ...cottagePlanned.map((c) => ({ x: c.x, z: c.z }))]
+  )
+  const allTrees = [...treeSpots, ...orchard]
   const rand = rng(seed * 9.4 + 0.3)
   const blobGeo = new THREE.IcosahedronGeometry(0.5, 1)
   // White base so per-instance colours land exactly; the hue lives in them.
   const foliageMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(1, 1, 1), roughness: 1, metalness: 0 })
   owned.push(foliageMat)
-  const perTree = treeSpots.map(() => 4 + Math.floor(rand() * 3))
+  const perTree = [...treeSpots.map(() => 4 + Math.floor(rand() * 3)), ...orchard.map(() => 5)]
   const totalBlobs = perTree.reduce((a, b) => a + b, 0)
   const blobs = new THREE.InstancedMesh(blobGeo, foliageMat, Math.max(1, totalBlobs))
   const trunkGeo = new THREE.CylinderGeometry(0.05, 0.08, 0.6, 6)
   const trunkMat = new THREE.MeshStandardMaterial({ color: sceneryDark(palette), roughness: 1, metalness: 0 })
   owned.push(trunkMat)
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, Math.max(1, treeSpots.length))
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, Math.max(1, allTrees.length))
   const m = new THREE.Matrix4()
   const q = new THREE.Quaternion()
   const s = new THREE.Vector3()
@@ -118,36 +130,43 @@ export function housesGreen(
   const up = new THREE.Vector3(0, 1, 0)
   const cDark = lin(palette.ink).multiplyScalar(0.07)
   const cTop = cDark.clone().lerp(lin(palette.mint).multiplyScalar(0.1), 0.4)
+  // Orchard rows read grafted, not wild: leaf-dark with a sun-warmed crown.
+  const oDark = lin(palette.leaf).multiplyScalar(0.12)
+  const oTop = oDark.clone().lerp(lin(palette.sun).multiplyScalar(0.14), 0.45)
   const c = new THREE.Color()
   let bi = 0
-  treeSpots.forEach((spot, ti) => {
-    const treeH = 0.6 + rand() * 0.4
+  allTrees.forEach((spot, ti) => {
+    const grafted = ti >= treeSpots.length
+    const treeH = grafted ? 0.75 : 0.6 + rand() * 0.4
     m.makeTranslation(spot.x, base + 0.3, spot.z)
     trunks.setMatrixAt(ti, m)
     for (let k = 0; k < perTree[ti]; k += 1) {
       const topness = k / Math.max(1, perTree[ti] - 1)
-      const spread = 0.3 * treeH
+      const spread = grafted ? 0.55 : 0.3 * treeH
       v.set(
         spot.x + (rand() - 0.5) * spread,
         base + treeH * (0.45 + rand() * 0.5),
         spot.z + (rand() - 0.5) * spread
       )
       q.setFromAxisAngle(up, rand() * Math.PI * 2)
-      const sc = (0.32 + rand() * 0.3) * (1 + topness * 0.15)
+      const sc = grafted ? 0.42 + rand() * 0.25 : (0.32 + rand() * 0.3) * (1 + topness * 0.15)
       s.set(sc, sc * (0.85 + rand() * 0.3), sc)
       m.compose(v, q, s)
       blobs.setMatrixAt(bi, m)
-      c.copy(cDark).lerp(cTop, topness * 0.8 + rand() * 0.2)
+      if (grafted) c.copy(oDark).lerp(oTop, topness * 0.7 + rand() * 0.3)
+      else c.copy(cDark).lerp(cTop, topness * 0.8 + rand() * 0.2)
       blobs.setColorAt(bi, c)
       bi += 1
     }
   })
   blobs.count = bi
-  trunks.count = treeSpots.length
+  trunks.count = allTrees.length
   if (blobs.instanceColor !== null) blobs.instanceColor.needsUpdate = true
   blobs.castShadow = true
   district.add(blobs)
   district.add(trunks)
+  // The seed-house dome on its plinth ring, door to the lanes.
+  if (dome !== null) addSeedDome(district, dome, palette, owned)
   // The neighbourhood between the parts, on the same spots the trees
   // already avoided.
   const cottages = addCottages(district, layout, palette, owned, cottagePlanned)
@@ -165,7 +184,7 @@ export function housesGreen(
     lanterns.setMatrixAt(i, m)
   }
   district.add(lanterns)
-  return { cottages, trees: treeSpots }
+  return { cottages, trees: allTrees }
 }
 
 /* Low perimeter wall inside the plinth with a gate, following the plinth

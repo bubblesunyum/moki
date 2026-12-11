@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { AtlasPalette } from '../palette'
-import { makeHoloMaterial, makeShellMaterial, statusMain, sceneryDark, lin } from './facade'
+import { makeHoloMaterial, makeShellMaterial, statusMain, lin } from './facade'
 import { planCircleAt, planRectAt, type PlanVolume } from './massing'
 import type { AtlasBucket } from '../../atlasModel'
 
@@ -235,16 +235,14 @@ export function addHologram(
   const owned: THREE.Material[] = []
   const status = statusMain(palette, bucket)
   if (cutY <= 0.001) {
-    // Level 0: neutral edges with more detail, hatch, brackets — no pad.
-    const neutral = lin(palette.ink).multiplyScalar(0.55)
+    // Level 0: a dim cyan outline standing on its own footprint — the same
+    // status family as everything built, never neutral white, no hatching.
+    const dim = lin(palette.cyan).multiplyScalar(0.5)
     const edges = new THREE.EdgesGeometry(massing, 18)
-    const mat = makeHoloMaterial(neutral, 0.28)
+    const mat = makeHoloMaterial(dim, 0.3)
     owned.push(mat)
     group.add(new THREE.LineSegments(edges, mat))
-    const hatchMat = makeHoloMaterial(neutral, 0.08)
-    owned.push(hatchMat)
-    group.add(new THREE.LineSegments(surveyHatch(w, d), hatchMat))
-    const brackets = makeHoloMaterial(sceneryDark(palette).add(lin(palette.ink).multiplyScalar(0.3)), 0.55)
+    const brackets = makeHoloMaterial(dim, 0.55)
     owned.push(brackets)
     group.add(new THREE.LineSegments(surveyBrackets(w, d), brackets))
     return { owned }

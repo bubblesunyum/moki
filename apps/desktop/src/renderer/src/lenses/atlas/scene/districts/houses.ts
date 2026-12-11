@@ -3,11 +3,12 @@ import type { DistrictLayout } from '../layout'
 import { buildCore, type BuildingCtx } from '../buildings'
 import { housesGreen } from '../architecture/grounds'
 import { lampMaterial } from '../architecture/props'
+import { Dresser } from '../architecture/gardens'
 import { lin, makeSceneryMaterial, sceneryDark } from '../architecture/facade'
 
-/* Community and partners: gabled houses with chimneys and porches warm and
- * low around a green — soft instanced tree clusters, engraved lanes, a
- * cottage neighbourhood between the parts, tiny warm lanterns. The market
+/* Community and partners: an eco-village — glass lean-tos on the sun face,
+ * porch beds and eave vines on every solid cottage, green roofs on the
+ * lanes' cottages, orchard rows and a glass dome on the green. The market
  * hall part carries its own pitched awning on thin posts. */
 
 export function buildHouses(
@@ -37,6 +38,7 @@ export function buildHouses(
     const shifted = { ...b, x: b.x - layout.center.x, z: b.z - layout.center.z }
     const built = buildCore(district, shifted, ctx, 'houses', i)
     owned.push(...built.owned)
+    const cutY = shifted.h * shifted.level
     // A warm stoop lamp by the porch — inside the footprint.
     if (b.level > 0.001) {
       const mat = lampMaterial(ctx.palette, 1.2)
@@ -44,6 +46,28 @@ export function buildHouses(
       const stoop = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), mat)
       stoop.position.set(shifted.w * 0.3, 0.5, shifted.d / 2 - 0.07 * shifted.d)
       built.group.add(stoop)
+    }
+    if (cutY > 0.9 && built.solid !== null) {
+      const dresser = new Dresser(built.group, ctx.palette, owned, shifted.seed * 5.1 + i * 0.23 + 0.61)
+      const { w, h, d } = shifted
+      // Porch bed with a canopy pair on the free half of the porch roof,
+      // clear of the lean-to glasshouse.
+      const porchTop = 0.05 * h
+      if (cutY > porchTop + 0.6) {
+        dresser.bed(-0.1 * w, porchTop + 0.07, d / 2 - 0.07 * d, 0.14 * w, 0.12 * d, 0.18)
+        for (const fx of [-0.14, -0.05]) {
+          dresser.blob(fx * w, porchTop + 0.32, d / 2 - 0.07 * d, 0.3, 0.6)
+        }
+      }
+      // Eave vines hanging off both gable ends, tops below the cut.
+      const eaveTop = Math.min(0.5 * h - 0.05, cutY - 0.15)
+      if (eaveTop > 1.2) {
+        for (const sx of [-1, 1]) {
+          dresser.vine(sx * (w / 2 + 0.02), eaveTop, 0.1 * d, Math.min(1.8, eaveTop - 0.4), 'x')
+        }
+        dresser.blob(-w / 2 - 0.02, eaveTop + 0.1, 0.1 * d, 0.4, 0.5)
+      }
+      dresser.finish()
     }
     if (i === marketIndex && b.level > 0.001) {
       const scenery = makeSceneryMaterial(ctx.palette)
@@ -91,10 +115,4 @@ export function buildHouses(
   })
 
   housesGreen(district, layout, ctx.palette, owned)
-}
-
-/** The city still calls this on teardown; the gable cache lives in the
- * massing module now and needs no clearing. Kept for the contract. */
-export function clearPrismCache(): void {
-  // No-op: massing volumes are rebuilt per building and swept on dispose.
 }
