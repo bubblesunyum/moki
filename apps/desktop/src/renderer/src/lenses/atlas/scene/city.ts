@@ -13,8 +13,7 @@ import { buildRoads, type RoadNetwork } from './roads'
 import { buildLinks, type LinkNetwork } from './links'
 import { setLineResolution } from './line2'
 import { buildFabric } from './fabric'
-import { clearPrismCache } from './districts/houses'
-import { disposeShared } from './material'
+import { disposeObjectTree, disposeShared } from './material'
 import { PLINTH_TOP } from './layout'
 
 /* City construction: ground, plinths, the five architectures, roads,
@@ -41,7 +40,8 @@ export function dimFor(view: SceneView, district: string, id: string | null): nu
 
 export interface DimEntry {
   district: string
-  id: string
+  /** Null for district-level meshes: plinth, terrace, arcology props. */
+  id: string | null
   mat: THREE.Material & { emissiveIntensity?: number; opacity?: number }
   /** Built value at full strength — builders never bake dim in. */
   base: number
@@ -106,14 +106,23 @@ export function buildCity(opts: {
   )
   const ground: GroundHandle = buildGround(scene, palette, layouts, crosses)
   const pickables: THREE.Object3D[] = []
+  const holders: Array<{ holder: THREE.Group; district: string }> = []
+
+  // Roads first: lanes land on the plinth rims, and the terrace hedges
+  // break where they arrive.
+  const roadNetwork: RoadNetwork = buildRoads(city, model.roads, layouts, palette, reduced)
+  disposers.push(() => roadNetwork.dispose())
+  const landings = roadNetwork.samples.flatMap((s) => [s.points[0], s.points[s.points.length - 1]])
 
   for (const layout of layouts) {
     const holder = new THREE.Group()
     holder.position.set(layout.center.x, 0, layout.center.z)
+    holders.push({ holder, district: layout.name })
     city.add(holder)
     // The plinth lives in the holder at the district's place; its top
     // face lands on PLINTH_TOP (see ground.ts).
-    const plinth = buildPlinth(holder, layout.form, layout.halfW, layout.halfD, districtGlow(palette, layout.bucket), layout.name, palette, ground.lines)
+    const local = landings.map((p) => ({ x: p.x - layout.center.x, z: p.z - layout.center.z }))
+    const plinth = buildPlinth(holder, layout.form, layout.halfW, layout.halfD, districtGlow(palette, layout.bucket), layout.name, palette, ground.lines, local)
     pickables.push(plinth)
     const ctx: BuildingCtx = { palette, dark: darkBase, dimOf: dimOf(layout.name) }
     const owned: THREE.Material[] = []
@@ -128,8 +137,6 @@ export function buildCity(opts: {
     build(at, layout, ctx, owned)
   }
 
-  const roadNetwork: RoadNetwork = buildRoads(city, model.roads, layouts, palette, reduced)
-  disposers.push(() => roadNetwork.dispose())
   const linkNetwork: LinkNetwork = buildLinks(city, palette)
   disposers.push(() => linkNetwork.dispose())
   buildFabric(city, palette, layouts, roadNetwork.samples)
@@ -146,34 +153,43 @@ export function buildCity(opts: {
     }
   }
 
-  // Dim registry: builders hand over materials at full strength; the
-  // registry records the built value and applies dimFor itself — level
-  // starts at the built view's dim, so the first frame already sits.
+  // Dim registry, generic over district content: building groups dim by
+  // part id, district-level meshes (plinth, terrace planting, arcology
+  // props) dim by district. Builders hand over full strength; the first
+  // frame already sits at the built view's dim.
   const dims: DimEntry[] = []
-  city.traverse((node) => {
-    const group = node as THREE.Group
-    const buildingId = (group.userData as { buildingId?: string }).buildingId
-    if (buildingId === undefined || !(group instanceof THREE.Group)) return
-    const district = districtOf.get(buildingId) ?? ''
-    const initial = dimFor(builtView, district, buildingId) || 1
-    group.traverse((child) => {
-      const mesh = child as THREE.Mesh
-      if (mesh.isMesh !== true && (child as THREE.LineSegments).isLineSegments !== true) return
-      if ((child.userData as { noDim?: boolean }).noDim === true) return
-      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-      for (const mat of materials) {
-        if (mat === null || mat === undefined) continue
-        if (mat === (darkBase as THREE.Material) || mat === (hitMat as THREE.Material)) continue
-        const m = mat as DimEntry['mat']
-        const pulse = (child.userData as { beacon?: boolean }).beacon === true
-        if (typeof m.emissiveIntensity === 'number' && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial === true) {
-          dims.push({ district, id: buildingId, mat: m, base: m.emissiveIntensity, level: initial * m.emissiveIntensity, kind: 'emissive', pulse })
-        } else if (m.transparent === true && typeof m.opacity === 'number') {
-          dims.push({ district, id: buildingId, mat: m, base: m.opacity, level: initial * m.opacity, kind: 'opacity', pulse })
-        }
+  const register = (district: string, id: string | null, child: THREE.Object3D): void => {
+    const mesh = child as THREE.Mesh
+    if (mesh.isMesh !== true && (child as THREE.LineSegments).isLineSegments !== true) return
+    if ((child.userData as { noDim?: boolean }).noDim === true) return
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+    const initial = dimFor(builtView, district, id) || 1
+    for (const mat of materials) {
+      if (mat === null || mat === undefined) continue
+      if (mat === (darkBase as THREE.Material) || mat === (hitMat as THREE.Material)) continue
+      const m = mat as DimEntry['mat']
+      const pulse = (child.userData as { beacon?: boolean }).beacon === true
+      if (typeof m.emissiveIntensity === 'number' && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial === true) {
+        dims.push({ district, id, mat: m, base: m.emissiveIntensity, level: initial * m.emissiveIntensity, kind: 'emissive', pulse })
+      } else if (m.transparent === true && typeof m.opacity === 'number') {
+        dims.push({ district, id, mat: m, base: m.opacity, level: initial * m.opacity, kind: 'opacity', pulse })
       }
+    }
+  }
+  for (const entry of holders) {
+    entry.holder.traverse((child) => {
+      if (child === entry.holder) return
+      // Nearest building scope above the mesh, if any.
+      let scope: THREE.Object3D | null = child
+      let buildingId: string | null = null
+      while (scope !== null && scope !== entry.holder) {
+        const bid = (scope.userData as { buildingId?: string }).buildingId
+        if (bid !== undefined) { buildingId = bid; break }
+        scope = scope.parent
+      }
+      register(buildingId !== null ? (districtOf.get(buildingId) ?? entry.district) : entry.district, buildingId, child)
     })
-  })
+  }
 
   // Rise: buildings grow once from the ground, staggered from the centre.
   let risers: Riser[] = []
@@ -247,40 +263,20 @@ export function buildCity(opts: {
       }
       roadNetwork.update(dt, isReduced ? 0 : t)
       linkNetwork.update(isReduced ? 0 : t)
+      ground.tickAir(isReduced ? 0 : t)
     },
     dispose: () => {
       roadNetwork.dispose()
       linkNetwork.dispose()
       scene.remove(city)
       scene.remove(ground.group)
-      const sweep = (root: THREE.Object3D): void => {
-        root.traverse((node) => {
-          // Line2 carries its own dispose (untracks resolution + material).
-          const line = node as unknown as { isLine2?: boolean; dispose?: () => void }
-          if (line.isLine2 === true && typeof line.dispose === 'function') {
-            line.dispose()
-            return
-          }
-          const mesh = node as THREE.Mesh
-          if (mesh.isMesh === true || (node as THREE.LineSegments).isLineSegments === true) {
-            const geo = mesh.geometry as THREE.BufferGeometry | undefined
-            if (geo !== undefined) geo.dispose()
-            const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-            for (const mat of materials) {
-              if (mat !== null && mat !== undefined && mat !== (darkBase as unknown as THREE.Material) && mat !== (hitMat as unknown as THREE.Material)) {
-                ;(mat as THREE.Material).dispose()
-              }
-            }
-          }
-        })
-      }
-      sweep(city)
-      sweep(ground.group)
+      const skips = new Set<THREE.Material>([darkBase as THREE.Material, hitMat as THREE.Material])
+      disposeObjectTree(city, skips)
+      disposeObjectTree(ground.group)
       darkBase.dispose()
       hitMat.dispose()
       for (const dispose of disposers) dispose()
       disposeShared()
-      clearPrismCache()
     }
   }
 }

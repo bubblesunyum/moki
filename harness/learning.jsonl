@@ -26,3 +26,4 @@
 {"bead": "mok-dcr", "category": "bundle-paged-reanchor", "kind": "finding", "note": "re-anchor waits for filtered pages to arrive before clearing; no empty step", "outcome": "accepted", "reviewer": "reviewer-correctness", "ts": "2026-11-24T20:04:59Z"}
 {"bead": "mok-a05", "category": "bundle-page-retry-loop", "kind": "finding", "note": "added the isError guard to the bundle page-advance effect", "outcome": "accepted", "reviewer": "reviewer-correctness", "ts": "2026-11-24T20:04:59Z"}
 {"bead": "mok-dcr", "category": "overlay-captures", "kind": "finding", "note": "added feed peek and web peek captures showing the chrome states", "outcome": "accepted", "reviewer": "reviewer-design", "ts": "2026-11-24T20:04:59Z"}
+{"bead": "mok-xwu", "head": "f373a3b4befb47e65dc360614a13482e94e7ec4d", "kind": "reflect-deferred", "packet": ".tmp/reflect-20261210-210211-60916.md", "start": "3ab806f48f938110643bb44c45998a07a04fad93", "ts": "2026-12-11T03:02:11Z"}

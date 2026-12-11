@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { DistrictForm } from '../atlasAreas'
 import type { AtlasPalette } from './palette'
 import { buildHorizonGlow, buildVoidSkirt } from './horizon'
+import { buildMotes } from './motes'
 import { plinthShape } from './plinthOutline'
 import { createLineRegistry, flatLine, type LineRegistry } from './line2'
 
@@ -20,6 +21,7 @@ const MAX_CROSSES = 12
 interface GroundUniforms {
   uCyan: { value: THREE.Color }
   uSoft: { value: THREE.Color }
+  uLeaf: { value: THREE.Color }
   uDistricts: { value: THREE.Vector4[] }
   uDistrictCount: { value: number }
   uCrosses: { value: THREE.Vector2[] }
@@ -32,6 +34,7 @@ function freshUniforms(palette: AtlasPalette): GroundUniforms {
   return {
     uCyan: { value: palette.cyan.clone().multiplyScalar(0.9) },
     uSoft: { value: palette.ink.clone().multiplyScalar(0.5) },
+    uLeaf: { value: palette.leaf.clone().multiplyScalar(0.5) },
     uDistricts: { value: Array.from({ length: MAX_DISTRICTS }, () => new THREE.Vector4()) },
     uDistrictCount: { value: 0 },
     uCrosses: { value: Array.from({ length: MAX_CROSSES }, () => new THREE.Vector2(1e6, 1e6)) },
@@ -58,7 +61,7 @@ function injectGround(material: THREE.MeshStandardMaterial, uniforms: GroundUnif
         '#include <common>',
         `#include <common>
         varying vec3 vAtlasWorld;
-        uniform vec3 uCyan; uniform vec3 uSoft;
+        uniform vec3 uCyan; uniform vec3 uSoft; uniform vec3 uLeaf;
         uniform vec4 uDistricts[${MAX_DISTRICTS}]; uniform int uDistrictCount;
         uniform vec2 uCrosses[${MAX_CROSSES}]; uniform int uCrossCount;
         uniform float uRim; uniform vec2 uCamXZ;
@@ -113,6 +116,9 @@ function injectGround(material: THREE.MeshStandardMaterial, uniforms: GroundUnif
           float tick = (1.0 - smoothstep(0.0, 0.3, abs(fract(ang) - 0.5))) * tickBand * backFade;
           totalEmissiveRadiance += uCyan * (contour * 0.035 * heavy + gl * 0.05 * gridMask + cross * 0.1);
           totalEmissiveRadiance += uSoft * (contour * 0.012);
+          // Meadow mottling far from the plinths: the table reads as land.
+          float mottle = smoothstep(0.6, 0.8, atlasFbm(p * 0.02 + 7.0));
+          totalEmissiveRadiance += uLeaf * mottle * 0.05 * (1.0 - gridMask);
           totalEmissiveRadiance += uCyan * (ring * 0.4 + tick * (0.18 + major * 0.15));
         }`
       )
@@ -129,6 +135,8 @@ export interface GroundHandle {
   group: THREE.Group
   /** Keep the rim's back-fade honest as the camera moves. */
   setCamXZ: (x: number, z: number) => void
+  /** Drift the motes; the city passes a frozen time when still. */
+  tickAir: (t: number) => void
   lines: LineRegistry
 }
 
@@ -170,10 +178,13 @@ export function buildGround(
   group.add(skirt)
 
   group.add(buildHorizonGlow(palette))
+  const motes = buildMotes(palette)
+  group.add(motes.points)
   scene.add(group)
   return {
     group,
     lines,
+    tickAir: (t) => motes.update(t),
     setCamXZ: (x, z) => {
       uniforms.uCamXZ.value.set(x, z)
     }
@@ -191,7 +202,8 @@ export function buildPlinth(
   glow: THREE.Color,
   districtName: string,
   palette: AtlasPalette,
-  lines: LineRegistry
+  lines: LineRegistry,
+  landings: Array<{ x: number; z: number }> = []
 ): THREE.Mesh {
   const shape = plinthShape(form, halfW, halfD)
   const geo = new THREE.ExtrudeGeometry(shape, {
@@ -239,6 +251,38 @@ export function buildPlinth(
   }
   inner(0.8)
   inner(0.55)
+  // Living edge: a dense ring of leaf lumps reading as one bumpy hedge,
+  // broken where lanes land on their ramps, taller shrubs rising between.
+  const hedgeGeo = new THREE.IcosahedronGeometry(0.32, 1)
+  const hedgeMat = new THREE.MeshStandardMaterial({
+    color: palette.leaf.clone().lerp(palette.ground, 0.45),
+    roughness: 0.9, metalness: 0, emissive: palette.leaf.clone().multiplyScalar(0.08), flatShading: true
+  })
+  const dummy = new THREE.Object3D()
+  const spots: THREE.Matrix4[] = []
+  const step = (2 * Math.PI * Math.max(halfW, halfD) * 0.9) / 128
+  shape.getPoints(128).forEach((p, i) => {
+    if (i >= 128) return
+    const x = p.x * 0.945
+    const z = -p.y * 0.945
+    if (landings.some((g) => Math.hypot(x - g.x, z - g.z) < 1.7)) return
+    const raw = Math.sin(i * 12.9898 + districtName.length * 78.233) * 43758.5453
+    const frac = raw - Math.floor(raw)
+    const tall = i % 14 === 0
+    const s = (step / 0.64) * (0.9 + frac * 0.6) * (tall ? 1.5 : 1)
+    dummy.position.set(x, 0.86 + frac * 0.12 + (tall ? 0.15 : 0), z)
+    dummy.scale.set(s, s * 0.8, s)
+    dummy.rotation.set(0, frac * Math.PI * 2, 0)
+    dummy.updateMatrix()
+    spots.push(dummy.matrix.clone())
+  })
+  if (spots.length > 0) {
+    const hedge = new THREE.InstancedMesh(hedgeGeo, hedgeMat, spots.length)
+    spots.forEach((m, i) => hedge.setMatrixAt(i, m))
+    hedge.instanceMatrix.needsUpdate = true
+    hedge.castShadow = false
+    parent.add(hedge)
+  }
   return plinth
 }
 

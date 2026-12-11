@@ -32,3 +32,35 @@ export function disposeShared(): void {
   contactTexture?.dispose()
   contactTexture = null
 }
+
+/** Deep dispose for a city subtree. Line2 unregisters itself; meshes free
+ * geometry; materials free their textures first (every *Map slot) and
+ * then themselves; InstancedMesh also frees its instance buffers. */
+export function disposeObjectTree(root: THREE.Object3D, skips: Set<THREE.Material> = new Set()): void {
+  root.traverse((node) => {
+    const line = node as unknown as { isLine2?: boolean; dispose?: () => void }
+    if (line.isLine2 === true && typeof line.dispose === 'function') {
+      line.dispose()
+      return
+    }
+    const mesh = node as THREE.Mesh
+    const points = node as THREE.Points
+    if (mesh.isMesh !== true && points.isPoints !== true && (node as THREE.LineSegments).isLineSegments !== true) return
+    const inst = node as unknown as { isInstancedMesh?: boolean; dispose?: () => void }
+    if (inst.isInstancedMesh === true && typeof inst.dispose === 'function') inst.dispose()
+    const geo = (mesh.geometry ?? points.geometry) as THREE.BufferGeometry | undefined
+    if (geo !== undefined) geo.dispose()
+    const holder = node as THREE.Mesh | THREE.Points | THREE.LineSegments
+    const materials = Array.isArray(holder.material) ? holder.material : [holder.material]
+    for (const mat of materials) {
+      if (mat === null || mat === undefined || skips.has(mat)) continue
+      const rec = mat as unknown as Record<string, unknown>
+      for (const key of Object.keys(rec)) {
+        if (key !== 'map' && !key.endsWith('Map')) continue
+        const tex = rec[key] as { dispose?: () => void } | null | undefined
+        if (tex !== null && tex !== undefined && typeof tex.dispose === 'function') tex.dispose()
+      }
+      mat.dispose()
+    }
+  })
+}

@@ -1,17 +1,19 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { RoadTraffic } from '../atlasAreas'
 import type { AtlasPalette } from './palette'
 import type { DistrictLayout } from './layout'
 import { outlineHit } from './plinthOutline'
 import { createLineRegistry, premix, type LineRegistry } from './line2'
-import { curveIsClear, dashLines, edgeLines, junctionDiscs, laneGeometry, ribbonGeometry, roadCurve, thresholdMarks, type ExitDir } from './roadShapes'
+import { curveIsClear, dashLines, edgeLines, junctionDiscs, laneGeometry, railLines, rampGeometry, ribbonGeometry, roadCurve, thresholdMarks, vergeGeometry, type ExitDir } from './roadShapes'
 
-/* Roads: asphalt-dark ribbons barely lighter than the table, 1.25px edge
- * lines, fine centre dashes — ink-white double on critical. Traffic lives
- * in the lane strip itself: a shader draws moving streaks in arc-length
- * uv, so light follows every bend with constant speed. Curves start on
- * each plinth's real outline and leave along its normal as smooth cubics,
- * steer clear of third districts, and start at separated thresholds. */
+/* Roads: green transit lanes on the table — leaf-tinted ribbons with
+ * planted verges, a steel-pale tram pair, and ramps landing on the
+ * terrace tops. Traffic lives in the lane strip itself: a shader draws
+ * moving streaks in arc-length uv, so light follows every bend with
+ * constant speed. Curves start on each plinth's real outline and leave
+ * along its normal as smooth cubics, steer clear of third districts,
+ * and start at separated thresholds. */
 
 export interface RoadDef {
   key: string
@@ -123,16 +125,10 @@ function spreadExits(layouts: DistrictLayout[], roads: RoadDef[]): Map<string, [
 
 const laneVertex = 'varying vec2 vLaneUv; void main() { vLaneUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
 const laneFragment =
-  'uniform float uTime; uniform float uLen; uniform float uSpacing; uniform float uSpeed; uniform float uGain; uniform vec3 uColor;' +
-  'varying vec2 vLaneUv;' +
-  'void main() {' +
-  ' float s = vLaneUv.x * uLen;' +
-  ' float phase = fract(s / uSpacing - uTime * uSpeed / uSpacing);' +
-  ' float head = smoothstep(0.0, 0.05, phase) * (1.0 - smoothstep(0.05, 0.4, phase));' +
-  ' float across = exp(-pow((vLaneUv.y - 0.5) * 5.0, 2.0));' +
-  ' float glow = head * across;' +
-  ' gl_FragColor = vec4(uColor * glow * uGain, glow);' +
-  ' }'
+  'uniform float uTime; uniform float uLen; uniform float uSpacing; uniform float uSpeed; uniform float uGain; uniform vec3 uColor; varying vec2 vLaneUv;' +
+  'void main() { float s = vLaneUv.x * uLen; float phase = fract(s / uSpacing - uTime * uSpeed / uSpacing);' +
+  ' float head = smoothstep(0.0, 0.05, phase) * (1.0 - smoothstep(0.05, 0.4, phase)); float across = exp(-pow((vLaneUv.y - 0.5) * 5.0, 2.0));' +
+  ' float glow = head * across; gl_FragColor = vec4(uColor * glow * uGain, glow); }'
 
 export interface RoadNetwork {
   group: THREE.Group
@@ -152,13 +148,21 @@ export function buildRoads(
 ): RoadNetwork {
   const group = new THREE.Group()
   parent.add(group)
-  // Asphalt: barely lighter than the table, never a teal fill.
-  const asphalt = palette.ground.clone().multiplyScalar(0.9)
+  // Leaf-tinted asphalt: quiet, but a transit way rather than a highway.
+  const asphalt = palette.ground.clone().lerp(palette.leaf, 0.22)
   const lines = createLineRegistry(asphalt)
   const byName = new Map(layouts.map((l) => [l.name, l]))
   const owned: Array<THREE.Material | THREE.BufferGeometry> = []
   const samples: RoadSample[] = []
   const laneMats: THREE.ShaderMaterial[] = []
+  const vergeMat = new THREE.MeshStandardMaterial({ color: palette.ground.clone().lerp(palette.leaf, 0.3), roughness: 1, metalness: 0 })
+  const rampMat = new THREE.MeshBasicMaterial({ color: asphalt })
+  const shrubMat = new THREE.MeshStandardMaterial({ color: palette.leaf.clone().lerp(palette.ground, 0.4), roughness: 1, metalness: 0, emissive: palette.leaf.clone().multiplyScalar(0.12) })
+  owned.push(vergeMat, rampMat, shrubMat)
+  const vergeGeos: THREE.BufferGeometry[] = []
+  const rampGeos: THREE.BufferGeometry[] = []
+  const shrubMats: THREE.Matrix4[] = []
+  const dummy = new THREE.Object3D()
 
   const exits = spreadExits(layouts, roads)
 
@@ -188,6 +192,25 @@ export function buildRoads(
     const ribbonGeo = ribbonGeometry(curve, width)
     owned.push(ribbonGeo)
     group.add(new THREE.Mesh(ribbonGeo, ribbonMat))
+    vergeGeos.push(vergeGeometry(curve, width))
+    rampGeos.push(rampGeometry(curve, width))
+    // Tram pair riding the lane strip: static steel, the motion stays in the shader.
+    for (const rail of railLines(lines, curve, palette.ink.clone().multiplyScalar(0.5), 0.45)) group.add(rail)
+    // Verge shrubs alternate sides, clear of the ramp landings.
+    for (let s = 0, spans = Math.max(2, Math.floor(curve.getLength() / 2.6)); s <= spans; s += 1) {
+      const t = s / spans
+      if (t < 0.07 || t > 0.93) continue
+      const point = curve.getPointAt(t)
+      const tangent = curve.getTangentAt(t)
+      const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize()
+      const jitter = ((s * 37 + spans * 11) % 10) / 10
+      const out = (s % 2 === 0 ? 1 : -1) * (width / 2 + 0.55 + jitter * 0.2)
+      dummy.position.set(point.x + side.x * out, 0.2, point.z + side.z * out)
+      dummy.scale.setScalar(0.7 + jitter * 0.7)
+      dummy.rotation.set(0, jitter * Math.PI, 0)
+      dummy.updateMatrix()
+      shrubMats.push(dummy.matrix.clone())
+    }
 
     // Critical edges stay ink-white and wider, but step back ~35% so
     // waiting decisions keep the brightest seat at the table.
@@ -244,6 +267,22 @@ export function buildRoads(
   })
   owned.push(junctionMat)
   for (const disc of junctionDiscs(samples, junctionMat, owned)) group.add(disc)
+
+  // Greens merge to one draw each; ramps land every lane on its terrace top.
+  for (const [geos, mat] of [[vergeGeos, vergeMat], [rampGeos, rampMat]] as Array<[THREE.BufferGeometry[], THREE.Material]>) {
+    if (geos.length === 0) continue
+    const merged = mergeGeometries(geos)
+    owned.push(merged)
+    group.add(new THREE.Mesh(merged, mat))
+  }
+  if (shrubMats.length > 0) {
+    const shrubGeo = new THREE.IcosahedronGeometry(0.32, 1)
+    owned.push(shrubGeo)
+    const shrubs = new THREE.InstancedMesh(shrubGeo, shrubMat, shrubMats.length)
+    shrubMats.forEach((m, i) => shrubs.setMatrixAt(i, m))
+    shrubs.instanceMatrix.needsUpdate = true
+    group.add(shrubs)
+  }
 
   return {
     group,

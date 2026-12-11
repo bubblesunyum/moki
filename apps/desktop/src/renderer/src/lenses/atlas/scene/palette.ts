@@ -13,6 +13,10 @@ export interface AtlasPalette {
   ink: Color
   ground: Color
   badgeInk: Color
+  /** Scenery only: gardens, water, warm sunlit glass. Never status. */
+  leaf: Color
+  water: Color
+  sun: Color
 }
 
 const FALLBACK: Record<keyof AtlasPalette, [number, number, number]> = {
@@ -22,7 +26,10 @@ const FALLBACK: Record<keyof AtlasPalette, [number, number, number]> = {
   amber: [1.0, 0.769, 0.42],
   ink: [0.894, 0.914, 0.937],
   ground: [0.051, 0.067, 0.086],
-  badgeInk: [0.039, 0.051, 0.102]
+  badgeInk: [0.039, 0.051, 0.102],
+  leaf: [0.435, 0.604, 0.369],
+  water: [0.165, 0.549, 0.604],
+  sun: [1.0, 0.843, 0.631]
 }
 
 const VARS: Record<keyof AtlasPalette, string> = {
@@ -32,7 +39,10 @@ const VARS: Record<keyof AtlasPalette, string> = {
   amber: '--moki-accent-amber',
   ink: '--moki-color-ink',
   ground: '--moki-color-ground',
-  badgeInk: '--moki-badge-ink'
+  badgeInk: '--moki-badge-ink',
+  leaf: '--moki-atlas-leaf',
+  water: '--moki-atlas-water',
+  sun: '--moki-atlas-sun'
 }
 
 function parseCssColor(css: string): [number, number, number] | null {

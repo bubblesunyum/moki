@@ -167,6 +167,70 @@ export function thresholdMarks(
   })
 }
 
+/** Planted verge: two soft strips flanking the ribbon, so the lane reads
+ * as a green transit way. One merged geometry per road, tucked low. */
+export function vergeGeometry(curve: THREE.Curve<THREE.Vector3>, width: number): THREE.BufferGeometry {
+  const positions: number[] = []
+  const indices: number[] = []
+  const up = new THREE.Vector3(0, 1, 0)
+  let base = 0
+  for (const side of [-1, 1]) {
+    const inner = (width / 2 + 0.15) * side
+    const outer = (width / 2 + 0.85) * side
+    for (let i = 0; i <= 48; i += 1) {
+      const t = i / 48
+      const point = curve.getPointAt(t)
+      const normal = new THREE.Vector3().crossVectors(curve.getTangentAt(t), up).normalize()
+      positions.push(point.x + normal.x * inner, 0.06, point.z + normal.z * inner)
+      positions.push(point.x + normal.x * outer, 0.06, point.z + normal.z * outer)
+      if (i < 48) indices.push(base + i * 2, base + i * 2 + 1, base + i * 2 + 2, base + i * 2 + 1, base + i * 2 + 3, base + i * 2 + 2)
+    }
+    base += 49 * 2
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return geo
+}
+
+/** Tram rails: a narrow pair riding the lane strip — static steel-pale
+ * infrastructure, the motion stays in the shader. */
+export function railLines(
+  reg: LineRegistry,
+  curve: THREE.Curve<THREE.Vector3>,
+  color: THREE.Color,
+  opacity: number
+): Line2[] {
+  // The lane strip spans 0.2..0.7 right of centre; the rails sit inside it.
+  return [0.27, 0.63].map((offset) =>
+    flatLine(reg, offsetPoints(curve, offset, 0.16), { color, opacity, widthPx: 1.0 })
+  )
+}
+
+/** Ramps: where a lane meets a plinth it climbs to the terrace top instead
+ * of cutting into the side — one sloped quad per end, 1.8 units of run. */
+export function rampGeometry(curve: THREE.Curve<THREE.Vector3>, width: number): THREE.BufferGeometry {
+  const positions: number[] = []
+  const indices: number[] = []
+  ;[0, 1].forEach((t, end) => {
+    const point = curve.getPointAt(t)
+    const tangent = curve.getTangentAt(t)
+    const inward = tangent.clone().multiplyScalar(t === 0 ? -1 : 1)
+    const top = point.clone().addScaledVector(inward, 1.8)
+    const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize().multiplyScalar(width / 2)
+    positions.push(point.x - side.x, 0.08, point.z - side.z)
+    positions.push(point.x + side.x, 0.08, point.z + side.z)
+    positions.push(top.x - side.x, 0.8, top.z - side.z)
+    positions.push(top.x + side.x, 0.8, top.z + side.z)
+    indices.push(end * 4, end * 4 + 1, end * 4 + 2, end * 4 + 1, end * 4 + 3, end * 4 + 2)
+  })
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return geo
+}
 /** Lane strip for shader traffic: right-hand lane, arc-length uv. */
 export function laneGeometry(curve: THREE.Curve<THREE.Vector3>): THREE.BufferGeometry {
   const segments = 64

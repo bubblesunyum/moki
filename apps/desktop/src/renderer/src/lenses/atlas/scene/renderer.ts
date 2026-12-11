@@ -9,7 +9,9 @@ import type { AtlasPalette } from './palette'
 
 /* Renderer + composer + light, one place: HalfFloat MSAA targets,
  * restrained bloom above threshold, ACES tone mapping, a light vignette.
- * Light is dim and cool — data carries the scene, not the rig.
+ * Light is dim and warm — data carries the scene, not the rig, and the
+ * cyan stays the holographic accent. Fog runs warm so the distance
+ * holds a soft lamplit haze.
  * Throws when WebGL is unavailable — the stage renders its fallback. */
 
 export interface StageRenderer {
@@ -41,13 +43,10 @@ export function createStageRenderer(canvas: HTMLCanvasElement, palette: AtlasPal
   renderer.toneMappingExposure = 1.0
 
   const scene = new THREE.Scene()
-  scene.fog = new THREE.Fog(palette.ground.clone(), 200, 620)
+  scene.fog = new THREE.Fog(palette.ground.clone().lerp(palette.sun, 0.07), 200, 620)
 
-  // Cool key with soft shadows, tight frustum over the table.
-  const key = new THREE.DirectionalLight(
-    new THREE.Color().setRGB(0.82, 0.88, 1.0, THREE.SRGBColorSpace),
-    1.6
-  )
+  // Warm key with soft shadows, tight frustum over the table.
+  const key = new THREE.DirectionalLight(palette.sun.clone(), 1.6)
   key.position.set(-45, 70, 25)
   key.castShadow = true
   key.shadow.mapSize.set(2048, 2048)
