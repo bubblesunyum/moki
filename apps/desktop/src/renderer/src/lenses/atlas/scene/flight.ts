@@ -80,7 +80,9 @@ export function createFlight(opts: {
     const dy = event.clientY - lastPointer.y
     if (Math.hypot(dx, dy) < 2) return
     lastPointer = { x: event.clientX, y: event.clientY }
-    goalYawOff = Math.min(35, Math.max(-35, goalYawOff + dx * 0.12))
+    // Grab the table: dragging right turns the city right, so the camera
+    // orbits the other way (yaw grows toward +x).
+    goalYawOff = Math.min(35, Math.max(-35, goalYawOff - dx * 0.12))
     goalPitchOff = Math.min(14, Math.max(-11, goalPitchOff + dy * 0.1))
   }
   const onPointerUp = (): void => {

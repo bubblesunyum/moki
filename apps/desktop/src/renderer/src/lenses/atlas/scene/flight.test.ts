@@ -56,8 +56,9 @@ describe('createFlight', () => {
     const { canvas, flight } = setup()
     drag(canvas, 100)
     const before = settle(flight).yaw
-    // A 100px drag orbits +12° off the −28° rest yaw.
-    expect(before).toBeCloseTo(-16, 0)
+    // A 100px drag right turns the city right: the camera orbits −12° off
+    // the −28° rest yaw.
+    expect(before).toBeCloseTo(-40, 0)
     flight.setGoal(VIEW_HOVER, SIZE)
     const after = settle(flight).yaw
     expect(after).toBeCloseTo(before, 1)
