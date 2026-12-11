@@ -14,7 +14,7 @@ import Foundation
 // wired in.
 //
 // Tokens never leave the helper: OAuth grants and any legacy credentials
-// stay in the Keychain behind their services, and only rows + status cross
+// stay in the helper secret store and credential files, and only rows + status cross
 // the RPC boundary. No TaskGroup anywhere on this path (see
 // swift-taskgroup-timeout trap): Drive lists accounts sequentially inside
 // `DriveService`, and each provider is one serial request behind its own

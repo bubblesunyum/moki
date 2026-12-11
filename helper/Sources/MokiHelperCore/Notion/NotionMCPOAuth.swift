@@ -8,7 +8,7 @@ import Foundation
 // `token_endpoint_auth_method: none`), opens the system browser on the
 // provider page-picker/approval, and exchanges the loopback `code` with
 // PKCE + `state` + `resource`. Registration and rotated refresh tokens
-// persist atomically as one Keychain JSON entry; listing goes through
+// persist atomically as one secret-store JSON entry; listing goes through
 // the MCP `notion-list-recent-pages` tool. The legacy internal
 // integration token stays as a REST fallback for `listRecents`.
 //
@@ -162,12 +162,12 @@ let notionSignInExpirySeconds: TimeInterval = 300
 /// `notion-list-recent-pages` page size: the rows the view shows.
 let notionMCPRecentsLimit = 12
 
-// MARK: - Keychain grant
+// MARK: - Stored grant
 
 /// Persisted as one JSON entry so registration and refresh-token
 /// rotation land atomically. Separate from the legacy
 /// `notion-integration-token` entry. The access token rides along —
-/// the Keychain is the secure store, and nothing in here ever crosses
+/// the owner-only secret store holds it, and nothing in here ever crosses
 /// RPC or logs.
 struct NotionMCPGrant: Codable, Sendable, Equatable {
     var clientID: String
@@ -367,7 +367,7 @@ func notionMCPTokenRequest(
 }
 
 /// Best-effort RFC 7009 revocation on sign-out. Failures are swallowed —
-/// local Keychain material is cleared regardless.
+/// local grant material is cleared regardless.
 func notionMCPRevokeToken(
     refreshToken: String, clientID: String, endpoint: URL, session: URLSession
 ) async {
@@ -683,7 +683,7 @@ public actor NotionMCPAuthService {
     }
 
     /// Persist the grant. Throws a token-free `AppError` when the
-    /// encoding or Keychain write fails, so callers never report success
+    /// encoding or secret-store write fails, so callers never report success
     /// for a grant that is not stored.
     private func writeGrant(_ grant: NotionMCPGrant) throws {
         guard let data = try? JSONEncoder().encode(grant),
@@ -713,7 +713,7 @@ public actor NotionMCPAuthService {
 
 /// Production service: ephemeral loopback server, system browser, wall clock.
 public func makeNotionMCPAuthService(
-    secrets: any SecretStoring = KeychainSecretStore(),
+    secrets: any SecretStoring = FileSecretStore(),
     session: URLSession = .shared
 ) -> NotionMCPAuthService {
     NotionMCPAuthService(

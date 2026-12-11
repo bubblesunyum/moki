@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Notion proxy service
 //
 // Thin rate-limited proxy over Notion's `search` API, sorted by last-edited,
-// 12 rows. The integration token lives in the Keychain and never leaves
+// 12 rows. The integration token lives in the helper secret store and never leaves
 // this service: results carry rows + status, never the token. Calls go out
 // strictly one at a time (no TaskGroup — see swift-taskgroup-timeout trap).
 
@@ -17,7 +17,7 @@ public struct NotionService: Sendable {
     let mcpAuth: NotionMCPAuthService?
 
     public init(
-        secrets: any SecretStoring = KeychainSecretStore(),
+        secrets: any SecretStoring = FileSecretStore(),
         session: URLSession = .shared,
         rateLimiter: NotionRateLimiter = NotionRateLimiter(),
         fixtures: Bool = ProcessInfo.processInfo.environment["MOKI_FIXTURES"] == "1",
@@ -141,10 +141,10 @@ public struct NotionService: Sendable {
         return NotionOK()
     }
 
-    /// Sign out: wipe the MCP grant and the legacy Keychain entry.
+    /// Sign out: wipe the MCP grant and the legacy integration-token entry.
     /// Missing entries still succeed.
-    /// Under fixtures, flip the in-memory flag instead — the real Keychain
-    /// entry is never touched, so a fixtures sign-out cannot delete the
+    /// Under fixtures, flip the in-memory flag instead — the real secret
+    /// store is never touched, so a fixtures sign-out cannot delete the
     /// developer's real token.
     public func signOut() async throws -> NotionOK {
         if fixtures {
@@ -199,7 +199,7 @@ extension RPCServer {
     @discardableResult
     public func registerNotionMethods(
         session: URLSession = .shared,
-        secrets: any SecretStoring = KeychainSecretStore(),
+        secrets: any SecretStoring = FileSecretStore(),
         environment: [String: String] = ProcessInfo.processInfo.environment,
         openBrowser: (@Sendable (URL) -> Void)? = nil,
         makeServer: (@Sendable () -> any OAuthLoopbackServing)? = nil

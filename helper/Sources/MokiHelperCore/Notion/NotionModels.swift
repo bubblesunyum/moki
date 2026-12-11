@@ -40,7 +40,7 @@ public struct NotionRecent: Codable, Sendable, Equatable {
 /// failures (`unreachable`/`rate_limited`) and malformed params throw.
 public enum NotionRecentsStatus: String, Codable, Sendable {
     case ok
-    /// No integration token in the Keychain.
+    /// No stored Notion credential.
     case signedOut = "signed_out"
     /// The stored token was rejected (HTTP 401). The entry is kept — the
     /// user re-pastes via `notion.setToken` or wipes it via `notion.signOut`.

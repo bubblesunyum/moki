@@ -3,13 +3,17 @@ import Security
 
 // MARK: - Secret storage seam
 //
-// The Notion integration token lives in the Keychain (first Keychain secret
-// in the helper). It never crosses into renderer params, RPC results, or
-// logs — handlers only ever report status. Tests inject
-// `InMemorySecretStore`, never the real Keychain.
+// Helper-held secrets (Notion token and MCP grant, Craft OAuth leftovers)
+// live in `FileSecretStore` — an owner-only file, not the Keychain (see
+// FileSecretStore.swift for why). `KeychainSecretStore` stays only as the
+// one-time migration source. Secrets never cross into renderer params, RPC
+// results, or logs — handlers only ever report status. Tests inject
+// `InMemorySecretStore` or a temp-dir `FileSecretStore`, never the real
+// Keychain.
 
-/// Keychain identity for helper-held secrets. One generic-password item per
-/// account under Moki's own service so sign-out is a single delete.
+/// Identity for helper-held secrets: one entry per account under Moki's own
+/// service so sign-out is a single delete. The names match the legacy
+/// Keychain items so migration finds them.
 public enum MokiKeychainIDs {
     public static let service = "com.moki.helper"
     public static let notionTokenAccount = "notion-integration-token"
@@ -34,7 +38,7 @@ public struct KeychainError: Error, Sendable {
     }
 }
 
-/// Production store backed by the login Keychain (`kSecClassGenericPassword`).
+/// Legacy store backed by the login Keychain, kept as the migration source (`kSecClassGenericPassword`).
 /// Failures surface as `KeychainError` with a generic message — never the
 /// secret, never the OSStatus detail beyond the code.
 public struct KeychainSecretStore: SecretStoring {

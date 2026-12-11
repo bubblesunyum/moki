@@ -136,7 +136,7 @@ export interface DocsListRecentsResult {
 }
 
 /** One Notion row proxied through the helper. The integration token lives
- * in the helper Keychain and never appears in any of these shapes —
+ * in the helper secret store and never appears in any of these shapes —
  * `listRecents` reports status only. */
 export interface NotionRecent {
   id: string

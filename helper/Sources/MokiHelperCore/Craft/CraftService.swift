@@ -35,7 +35,7 @@ public struct CraftService: Sendable {
         session: URLSession = .shared,
         fixtures: Bool = ProcessInfo.processInfo.environment["MOKI_FIXTURES"] == "1",
         now: @escaping @Sendable () -> Date = Date.init,
-        secrets: any SecretStoring = KeychainSecretStore()
+        secrets: any SecretStoring = FileSecretStore()
     ) {
         self.store = store
         self.session = session
@@ -99,7 +99,7 @@ public struct CraftService: Sendable {
     /// state still succeeds. The legacy `craftConnect.signOut` name stays
     /// for renderer compatibility; it now clears both credential kinds.
     /// Under fixtures, flip the in-memory flag instead — the real
-    /// credential file and Keychain entries are never touched, so a
+    /// credential file and secret-store entries are never touched, so a
     /// fixtures sign-out cannot delete the developer's real credentials.
     public func signOut() async throws -> CraftOK {
         if fixtures {
@@ -159,7 +159,8 @@ enum CraftOAuthKeychain {
     static let tokenAccount = "craft-mcp-oauth-token"
 }
 
-/// Delete both MCP-era Keychain items. Best-effort: missing items still
+/// Delete both MCP-era OAuth items (the secret store also sweeps any
+/// lingering Keychain copy). Best-effort: missing items still
 /// succeed — deleting what is not there is a no-op.
 func craftClearOAuthMaterial(secrets: any SecretStoring) {
     try? secrets.delete(service: CraftOAuthKeychain.service, account: CraftOAuthKeychain.tokenAccount)
@@ -332,7 +333,7 @@ extension RPCServer {
         session: URLSession = .shared,
         locations: CraftLocations = .production(),
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        secrets: any SecretStoring = KeychainSecretStore()
+        secrets: any SecretStoring = FileSecretStore()
     ) -> CraftService {
         let fixtures = environment["MOKI_FIXTURES"] == "1"
         let service = CraftService(
