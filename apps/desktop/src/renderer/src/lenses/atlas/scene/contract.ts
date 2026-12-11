@@ -64,6 +64,13 @@ export interface StageSize {
 }
 
 /** Where a district or building sits on screen, in stage CSS pixels. */
+export interface ScreenSilhouette {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+
 export interface ScreenAnchor {
   /** Top of the building (or the district's tallest): leaders start here. */
   x: number
@@ -73,6 +80,13 @@ export interface ScreenAnchor {
   groundY: number
   /** False when behind the camera or off stage. */
   visible: boolean
+  /** Projected bounds of the w x h x d box, plus beacon air when waiting.
+   * Layout prices cards covering other parts' silhouettes; sync keeps a
+   * label while any of its silhouette is on stage. */
+  silhouette?: ScreenSilhouette
+  /** Projected plinth footprint, district anchors only: other districts'
+   * cards and parts keep off the platform rim too. */
+  plinth?: ScreenSilhouette
 }
 
 /** Keyed `district:<name>` and `part:<id>`. */

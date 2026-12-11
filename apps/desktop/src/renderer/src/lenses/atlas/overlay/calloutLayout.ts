@@ -3,134 +3,42 @@ import { PIP_SIZE, calloutSize } from './calloutSize'
 import { leaderSegmentsFor } from './calloutLeader'
 import { createTextMeasurer, type TextMeasurer } from './textMeasure'
 import type { AtlasCalloutItem, CalloutOffset, ReservedRect } from './calloutTypes'
+import {
+  MAX_RUN,
+  pipRect,
+  slots,
+  type Drop,
+  type Rect
+} from './calloutSlots'
+import {
+  buildCoverSpans,
+  coverOf,
+  dropCrosses,
+  hits,
+  trouble,
+  type CoverSpan
+} from './calloutCover'
+export { ATLAS_CALLOUT_MARGIN } from './calloutSlots'
 
 /* Pure layout: one offset per callout from its settled anchor. Sorted by
  * priority (districts, then waiting parts, then the rest), each box takes
  * the cheapest slot above its anchor (centred, then shifted, then stacked
  * higher) — hard faults are overlaps, leader crossings and reserved
- * regions; soft costs prefer elbow room, uncovered buildings, short
- * leaders and near slots. A repair pass re-seats whatever still troubles;
- * when nothing helps, the lowest-priority card shrinks to its pip, so a
- * crowded stage degrades instead of overlapping. Pips sit on anchors. */
+ * regions; soft costs prefer elbow room, uncovered buildings and plinths,
+ * short straight leaders and near slots. A box that still covers a
+ * building gets one relaxed re-seat with a longer leader allowance,
+ * because empty ground beats a covered building. A repair pass re-seats
+ * whatever still troubles; when nothing helps, the lowest-priority card
+ * shrinks to its pip, so a crowded stage degrades instead of overlapping.
+ * Pips sit on anchors. Only seated boxes count as solids: unseated boxes
+ * have no position yet, and their phantoms must not block real slots. */
 
-export const ATLAS_CALLOUT_MARGIN = 16
-const LEADER_GAP = 26
-const BOX_SEP = 12
-const MAX_RUN = 120
-const MAX_LEADER = 140
-const ROWS = 5
-const SHIFTS = [0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75, -1, 1]
-const SPAN_HALF = 18
-const BEACON_UP = 24
-
-interface Rect {
-  x: number
-  y: number
-  w: number
-  h: number
-}
-
-interface Drop {
-  x: number
-  top: number
-  bottom: number
-}
-
-/** One clamp for first paint and frame ticks: the whole box on stage. */
-export function clampToStage(
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  W: number,
-  H: number
-): { x: number; y: number } {
-  return {
-    x: Math.min(Math.max(Math.round(x), 0), Math.max(0, W - w)),
-    y: Math.min(Math.max(Math.round(y), 0), Math.max(0, H - h))
-  }
-}
-
-const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
-
-function hits(a: Rect, b: Rect, sep: number): boolean {
-  return a.x < b.x + b.w + sep && b.x < a.x + a.w + sep && a.y < b.y + b.h + sep && b.y < a.y + a.h + sep
-}
-
-function dropCrosses(x: number, top: number, bottom: number, r: Rect): boolean {
-  if (bottom - top < 4 || x <= r.x + 2 || x >= r.x + r.w - 2) return false
-  return top < r.y + r.h - 2 && bottom > r.y + 2
-}
-
-/* A part's truss on screen: its anchor-to-foot span, beacon air above
- * when it waits. Cards prefer not to sit on other parts' buildings. */
-interface CoverSpan {
-  key: string
-  x0: number
-  x1: number
-  y0: number
-  y1: number
-}
-
-function coverArea(trial: Rect, span: CoverSpan): number {
-  const w = Math.min(trial.x + trial.w, span.x1) - Math.max(trial.x, span.x0)
-  const h = Math.min(trial.y + trial.h, span.y1) - Math.max(trial.y, span.y0)
-  return w > 0 && h > 0 ? w * h : 0
-}
-
-/* Hard faults dominate; soft costs pick among clear slots. Soft stays
- * under 100 so any hard fault always loses. */
-function trouble(
-  trial: Rect,
-  ax: number,
-  ay: number,
-  solids: Rect[],
-  drops: Drop[],
-  spans: CoverSpan[],
-  selfKey: string
-): { hard: number; total: number } {
-  let hard = 0
-  let soft = 0
-  for (const o of solids) {
-    if (hits(trial, o, 0)) hard += 10000
-    else if (hits(trial, o, BOX_SEP)) soft += 4
-  }
-  const seg = leaderSegmentsFor(trial.x, trial.y, trial.w, trial.h, ax, ay)
-  for (const o of solids) if (dropCrosses(seg.x, seg.top, seg.bottom, o)) hard += 100
-  for (const d of drops) if (dropCrosses(d.x, d.top, d.bottom, trial)) hard += 100
-  if (seg.toX - seg.fromX > MAX_RUN + 0.5) hard += 10000
-  for (const span of spans) {
-    if (span.key === selfKey) continue
-    soft += coverArea(trial, span) / 300
-  }
-  soft += Math.max(0, ay - (trial.y + trial.h) - MAX_LEADER) / 20
-  soft += Math.abs(ax - (trial.x + trial.w / 2)) / 1000
-  return { hard, total: hard + soft }
-}
-
-function slots(ax: number, ay: number, w: number, h: number, W: number, H: number): Rect[] {
-  const maxX = Math.max(ATLAS_CALLOUT_MARGIN, W - w - ATLAS_CALLOUT_MARGIN)
-  const maxY = Math.max(ATLAS_CALLOUT_MARGIN, H - h - ATLAS_CALLOUT_MARGIN)
-  const xLo = Math.max(ATLAS_CALLOUT_MARGIN, ax - MAX_RUN - w)
-  const xHi = Math.min(maxX, ax + MAX_RUN)
-  const out: Rect[] = []
-  /* Stacked rows above the anchor, then one hugging row with its bottom
-   * on the anchor for when chrome fills the space upstairs. */
-  const rows: number[] = []
-  for (let row = 0; row <= ROWS; row += 1) rows.push(ay - LEADER_GAP - h - row * (h + BOX_SEP))
-  rows.push(ay - h)
-  for (const y of rows) {
-    for (const s of SHIFTS) {
-      out.push({
-        x: clamp(ax - w / 2 + s * w, Math.min(xLo, xHi), Math.max(xLo, xHi)),
-        y: clamp(y, ATLAS_CALLOUT_MARGIN, maxY),
-        w,
-        h
-      })
-    }
-  }
-  return out
-}
+/** Relaxed leader allowance for one cover-blocked card. */
+export const RELAXED_RUN = 220
+/** Extra sideways reach for the relaxed seat: empty ground beats cover. */
+const RELAXED_SHIFTS = [0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75, -1, 1, -1.25, 1.25]
+/** A card covering more than this share of its area gets the relaxed seat. */
+const COVER_FRACTION = 0.01
 
 interface Placed {
   ax: number
@@ -144,15 +52,6 @@ export interface PlacedCallouts {
   offsets: Map<string, CalloutOffset>
   /** Full cards that shrank to pips: render the dot, not the card. */
   pipKeys: ReadonlySet<string>
-}
-
-function pipRect(ax: number, ay: number, w: number, h: number, W: number, H: number): Rect {
-  return {
-    x: clamp(ax - w / 2, ATLAS_CALLOUT_MARGIN, Math.max(ATLAS_CALLOUT_MARGIN, W - w - ATLAS_CALLOUT_MARGIN)),
-    y: clamp(ay - h / 2, ATLAS_CALLOUT_MARGIN, Math.max(ATLAS_CALLOUT_MARGIN, H - h - ATLAS_CALLOUT_MARGIN)),
-    w,
-    h
-  }
 }
 
 export function layoutCallouts(
@@ -189,42 +88,32 @@ export function layoutCallouts(
       rect: pip ? pipRect(ax, ay, w, h, W, H) : { x: 0, y: 0, w, h }
     })
   }
-  const spans: CoverSpan[] = []
-  for (const item of order) {
-    if (item.kind === 'district') continue
-    const a = settled.get(item.key)
-    if (a === undefined) continue
-    const waiting = item.kind === 'part' && item.waiting
-    spans.push({
-      key: item.key,
-      x0: Math.min(a.x, a.groundX) - SPAN_HALF,
-      x1: Math.max(a.x, a.groundX) + SPAN_HALF,
-      y0: Math.min(a.y, a.groundY) - (waiting ? BEACON_UP : 0),
-      y1: Math.max(a.y, a.groundY)
-    })
-  }
-  /* Solids and drops around one box: everyone else plus the walls. */
+  const spans: CoverSpan[] = buildCoverSpans(items, settled)
+  /* Solids and drops around one box: seated boxes plus the walls.
+   * Pips place first and never move, so they count from the start. */
+  const seated = new Set<string>()
+  for (const [key, b] of boxes) if (b.pip) seated.add(key)
   const around = (skip: string): { solids: Rect[]; drops: Drop[] } => {
     const solids = [...walls]
     const drops: Drop[] = []
     for (const [k, b] of boxes) {
-      if (k === skip) continue
+      if (k === skip || !seated.has(k)) continue
       solids.push(b.rect)
       const seg = leaderSegmentsFor(b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.ax, b.ay)
       if (seg.bottom - seg.top >= 4) drops.push({ x: seg.x, top: seg.top, bottom: seg.bottom })
     }
     return { solids, drops }
   }
-  /* Cheapest slot for one box against everyone else; the first clear
-   * slot in candidate order wins over any priced fallback. */
-  const seat = (key: string): { rect: Rect; hard: number } => {
+  /* Cheapest slot for one box against everyone seated so far; the first
+   * clear slot in candidate order wins over any priced fallback. */
+  const seat = (key: string, maxRun: number = MAX_RUN): { rect: Rect; hard: number } => {
     const b = boxes.get(key) as Placed
     const { solids, drops } = around(key)
-    let win = slots(b.ax, b.ay, b.rect.w, b.rect.h, W, H)[0]
+    let win = slots(b.ax, b.ay, b.rect.w, b.rect.h, W, H, maxRun)[0]
     let winHard = Number.POSITIVE_INFINITY
     let winTotal = Number.POSITIVE_INFINITY
-    for (const trial of slots(b.ax, b.ay, b.rect.w, b.rect.h, W, H)) {
-      const { hard, total } = trouble(trial, b.ax, b.ay, solids, drops, spans, key)
+    for (const trial of slots(b.ax, b.ay, b.rect.w, b.rect.h, W, H, maxRun)) {
+      const { hard, total } = trouble(trial, b.ax, b.ay, solids, drops, spans, key, maxRun)
       if (hard === 0 && total < winTotal) {
         win = trial
         winHard = 0
@@ -241,6 +130,31 @@ export function layoutCallouts(
   for (const item of order) {
     const b = boxes.get(item.key) as Placed
     if (!b.pip) b.rect = seat(item.key).rect
+    seated.add(item.key)
+  }
+  /* One relaxed re-seat for cards still covering buildings: empty ground
+   * within a longer leader beats sitting on a neighbour. Only a strictly
+   * clearer hard-clean slot replaces the seat. */
+  for (const item of order) {
+    const b = boxes.get(item.key) as Placed
+    if (b.pip) continue
+    const current = coverOf(b.rect, spans, item.key)
+    if (current <= COVER_FRACTION * b.rect.w * b.rect.h) continue
+    const { solids, drops } = around(item.key)
+    let pick: Rect | null = null
+    let pickCover = current
+    let pickTotal = Number.POSITIVE_INFINITY
+    for (const trial of slots(b.ax, b.ay, b.rect.w, b.rect.h, W, H, RELAXED_RUN, RELAXED_SHIFTS)) {
+      const { hard, total } = trouble(trial, b.ax, b.ay, solids, drops, spans, item.key, RELAXED_RUN)
+      if (hard !== 0) continue
+      const cover = coverOf(trial, spans, item.key)
+      if (cover < pickCover || (cover === pickCover && total < pickTotal)) {
+        pick = trial
+        pickCover = cover
+        pickTotal = total
+      }
+    }
+    if (pick !== null) b.rect = pick
   }
   /* Repair: re-seat boxes while the stage scores dirty. Seen states
    * stop cycles, so this always terminates. Crowded stages (more than a

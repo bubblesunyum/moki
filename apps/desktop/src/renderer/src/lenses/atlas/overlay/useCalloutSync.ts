@@ -1,14 +1,16 @@
 import { useEffect, useRef } from 'react'
 import type { AnchorFeed, AnchorMap, StageSize } from '../scene/contract'
-import { clampToStage } from './calloutLayout'
+import { clampToStage } from './calloutSlots'
 import { leaderPathFor } from './calloutLeader'
 import type { AtlasCalloutItem, CalloutOffset, ReservedRect } from './calloutTypes'
 
 /* Move every node and leader from one anchor map: live boxes clamp to
  * the stage, leaders redraw box edge → elbow → anchor with the dot on the
  * anchor. Shared by frame ticks and layout-affecting renders. A callout
- * hides with its building: zooming past a district would otherwise pile
- * its label onto the stage edge, under the HUD. */
+ * lives while any of its silhouette shows: the box clamps to the edge and
+ * the leader runs to the visible part of the building. It hides only when
+ * the building is gone, or when the clamp pushes the box onto the HUD,
+ * key or panel. */
 
 type LeaderRefs = { path: SVGPathElement | null; dot: SVGCircleElement | null }
 
@@ -29,8 +31,13 @@ export function syncCalloutNodes(
     const leader = leaders.get(item.key)
     const live = anchors.get(item.key)
     const offset = placements.get(item.key)
+    /* Silhouette anchors stay while any of the building shows; legacy
+     * point anchors (tests) still need the anchor itself on stage. */
+    const sil = live?.silhouette
+    const pointOnStage =
+      live !== undefined && live.x >= 0 && live.x <= W && live.y >= 0 && live.y <= H
     const onStage =
-      live !== undefined && live.visible && live.x >= 0 && live.x <= W && live.y >= 0 && live.y <= H
+      live !== undefined && live.visible && (sil !== undefined ? true : pointOnStage)
     /* Integer positions: type stays sharp the moment motion rests. */
     const rawX = Math.round((live?.x ?? 0) + (offset?.dx ?? 0))
     const rawY = Math.round((live?.y ?? 0) + (offset?.dy ?? 0))
@@ -61,7 +68,17 @@ export function syncCalloutNodes(
     node.style.opacity = ''
     node.style.pointerEvents = ''
     node.style.transform = `translate3d(${x}px, ${y}px, 0)`
-    const d = leaderPathFor(x, y, offset.w, offset.h, live.x, live.y)
+    /* Leader lands on the visible part of the building: the anchor
+     * clamped into the silhouette's on-stage stretch. */
+    const ex =
+      sil !== undefined
+        ? Math.min(Math.max(live.x, Math.max(0, sil.x0)), Math.min(W, sil.x1))
+        : Math.min(Math.max(live.x, 0), W)
+    const ey =
+      sil !== undefined
+        ? Math.min(Math.max(live.y, Math.max(0, sil.y0)), Math.min(H, sil.y1))
+        : Math.min(Math.max(live.y, 0), H)
+    const d = leaderPathFor(x, y, offset.w, offset.h, ex, ey)
     if (leader.path) {
       if (d === null) leader.path.style.display = 'none'
       else {
@@ -71,8 +88,8 @@ export function syncCalloutNodes(
     }
     if (leader.dot) {
       leader.dot.style.display = ''
-      leader.dot.setAttribute('cx', String(round1(live.x)))
-      leader.dot.setAttribute('cy', String(round1(live.y)))
+      leader.dot.setAttribute('cx', String(round1(ex)))
+      leader.dot.setAttribute('cy', String(round1(ey)))
     }
   }
 }

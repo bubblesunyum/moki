@@ -1,9 +1,12 @@
 import { Text } from '../../../ui'
 import type { AtlasCalloutItem, CalloutOffset } from './calloutTypes'
+import { districtStatusWord } from './calloutSize'
 
 /* One district box: its name plus the glanceable row — status pips for
- * every part, then the decision count (or done / not started). The layout
- * hands down the exact painted size, so the leader meets the box edge. */
+ * every part, then the decision count (or done / not started). Without a
+ * status word the card shrinks to one line, dots beside the title, instead
+ * of an empty second line. The layout hands down the exact painted size,
+ * so the leader meets the box edge. */
 
 export function districtAccessibleName(
   name: string,
@@ -36,6 +39,7 @@ export function DistrictCallout({
   const allDone = item.parts.length > 0 && item.parts.every((part) => part.bucket === 'done')
   const noneStarted =
     item.parts.length > 0 && item.parts.every((part) => part.bucket === 'notStarted')
+  const word = districtStatusWord(item.parts, item.decisionCount)
   return (
     <button
       type="button"
@@ -49,29 +53,40 @@ export function DistrictCallout({
       aria-label={districtAccessibleName(item.name, item.parts.length, item.decisionCount, allDone, noneStarted)}
       data-testid={`atlas-callout-${item.key}-button`}
     >
-      <Text variant="title" as="span" className="moki-atlas-callout-name">
-        {item.name}
-      </Text>
-      <span className="moki-atlas-callout-sub">
-        <span className="moki-atlas-pips" aria-hidden="true">
-          {item.parts.map((part) => (
-            <span key={part.id} className={`moki-atlas-pip moki-atlas-pip--${part.bucket}`} />
-          ))}
+      {word === null ? (
+        <span className="moki-atlas-callout-sub is-single">
+          <span className="moki-atlas-pips" aria-hidden="true">
+            {item.parts.map((part) => (
+              <span key={part.id} className={`moki-atlas-pip moki-atlas-pip--${part.bucket}`} />
+            ))}
+          </span>
+          <Text variant="title" as="span" className="moki-atlas-callout-name">
+            {item.name}
+          </Text>
         </span>
-        {item.decisionCount > 0 ? (
-          <Text variant="control-selected" as="span" className="moki-atlas-decisions">
-            {item.decisionCount} decision{item.decisionCount === 1 ? '' : 's'}
+      ) : (
+        <>
+          <Text variant="title" as="span" className="moki-atlas-callout-name">
+            {item.name}
           </Text>
-        ) : allDone ? (
-          <Text variant="small" as="span" className="moki-atlas-state-word">
-            done
-          </Text>
-        ) : noneStarted ? (
-          <Text variant="small" as="span" className="moki-atlas-state-word">
-            not started
-          </Text>
-        ) : null}
-      </span>
+          <span className="moki-atlas-callout-sub">
+            <span className="moki-atlas-pips" aria-hidden="true">
+              {item.parts.map((part) => (
+                <span key={part.id} className={`moki-atlas-pip moki-atlas-pip--${part.bucket}`} />
+              ))}
+            </span>
+            {item.decisionCount > 0 ? (
+              <Text variant="control-selected" as="span" className="moki-atlas-decisions">
+                {word}
+              </Text>
+            ) : (
+              <Text variant="small" as="span" className="moki-atlas-state-word">
+                {word}
+              </Text>
+            )}
+          </span>
+        </>
+      )}
     </button>
   )
 }

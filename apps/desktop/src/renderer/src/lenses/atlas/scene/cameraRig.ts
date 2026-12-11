@@ -183,6 +183,7 @@ export function settledAnchors(model: SceneModel, view: SceneView, size: StageSi
   return walkAnchors(
     layoutDistricts(model),
     (x, y, z) => projector.project(x, y, z),
-    (p) => ({ x: p.x, y: p.y, front: p.visible, onStage: p.visible })
+    (p) => ({ x: p.x, y: p.y, front: p.front, onStage: p.visible }),
+    size
   )
 }

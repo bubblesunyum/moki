@@ -28,7 +28,7 @@ export function rightOf(yaw: number): { x: number; z: number } {
 }
 
 export interface Projector {
-  project: (x: number, y: number, z: number) => { x: number; y: number; visible: boolean }
+  project: (x: number, y: number, z: number) => { x: number; y: number; visible: boolean; front: boolean }
   /** World-space camera axes: image moves opposite to the target shift. */
   right: { x: number; y: number; z: number }
   up: { x: number; y: number; z: number }
@@ -68,7 +68,7 @@ export function makeProjector(pose: CameraPose, size: StageSize): Projector {
       const vy = y - pos.y
       const vz = z - pos.z
       const zc = vx * f.x + vy * f.y + vz * f.z
-      if (zc <= 0.1) return { x: -100, y: -100, visible: false }
+      if (zc <= 0.1) return { x: -100, y: -100, visible: false, front: false }
       const xc = vx * r.x + vy * r.y + vz * r.z
       const yc = vx * u.x + vy * u.y + vz * u.z
       const nx = xc / (zc * tanH)
@@ -78,7 +78,8 @@ export function makeProjector(pose: CameraPose, size: StageSize): Projector {
       return {
         x: (nx * 0.5 + 0.5) * size.w,
         y: (1 - (ny * 0.5 + 0.5)) * size.h,
-        visible
+        visible,
+        front: true
       }
     }
   }

@@ -7,7 +7,7 @@ import { buildSceneModel } from '../scene/sceneModel'
 import { settledAnchors } from '../scene/cameraRig'
 import { ATLAS_PANEL_WIDTH } from './AtlasPanel'
 import { districtKey, partKey, type AnchorMap, type SceneView, type StageSize } from '../scene/contract'
-import { ATLAS_CALLOUT_MARGIN, layoutCallouts } from './calloutLayout'
+import { ATLAS_CALLOUT_MARGIN, RELAXED_RUN, layoutCallouts } from './calloutLayout'
 import type { AtlasCalloutItem } from './calloutTypes'
 
 /* The layout against the real camera: fixture model → settled anchors →
@@ -160,12 +160,13 @@ describe('real anchors', () => {
               `${spec.name}: ${item.key} sits above its anchor`
             ).toBeLessThanOrEqual(a.y + 1)
           }
-          /* The shelf caps at 120px. */
+          /* The shelf caps at 120px — relaxed to RELAXED_RUN for a card
+           * the layout moved off a building when nothing closer clears. */
           const ex = Math.min(Math.max(a.x, box.x), box.x + box.w)
           expect(
             Math.abs(a.x - ex),
             `${spec.name}: ${item.key} leader run`
-          ).toBeLessThanOrEqual(120.5)
+          ).toBeLessThanOrEqual(RELAXED_RUN + 0.5)
         }
         for (let i = 0; i < spec.items.length; i += 1) {
           for (let j = i + 1; j < spec.items.length; j += 1) {

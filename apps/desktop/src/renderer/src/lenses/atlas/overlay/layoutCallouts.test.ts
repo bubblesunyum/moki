@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AnchorMap, ScreenAnchor, StageSize } from '../scene/contract'
 import { ATLAS_CALLOUT_MARGIN, layoutCallouts } from './calloutLayout'
-import { calloutSize } from './calloutSize'
+import { DISTRICT_SINGLE_H, calloutSize } from './calloutSize'
 import type { AtlasCalloutItem } from './calloutTypes'
 
 /* The layout contract: no two callouts overlap, no leader crosses another
@@ -201,6 +201,25 @@ describe('layoutCallouts', () => {
     expect(partSized.w).toBeGreaterThanOrEqual(210 + 36)
   })
 
+  it('shrinks wordless district cards to one line from the inside out', () => {
+    const stub = { width: (text: string) => text.length * 10 }
+    const wordless: AtlasCalloutItem = {
+      kind: 'district',
+      key: 'district:Legal and operations',
+      name: 'Legal and operations',
+      parts: [
+        { id: 'a', bucket: 'early' },
+        { id: 'b', bucket: 'notStarted' }
+      ],
+      decisionCount: 0
+    }
+    const sized = calloutSize(wordless, stub)
+    /* Dots beside the title: 200px of name, 16px of pips, one gap. */
+    expect(sized.h).toBe(DISTRICT_SINGLE_H)
+    expect(sized.w).toBeGreaterThanOrEqual(200 + 8 + 16 + 24 - 2)
+    expect(sized.w).toBeLessThan(200 + 8 + 16 + 24 + 12)
+  })
+
   it('keeps every box clear of reserved regions', () => {
     const size: StageSize = { w: 1000, h: 700 }
     const items = itemsFor(6)
@@ -293,6 +312,43 @@ describe('layoutCallouts', () => {
       `over avoids under's span, got ${left.toFixed(0)}-${right.toFixed(0)}`
     ).toBe(true)
   })
+
+  it('slides a card off another part\'s silhouette when there is room', () => {
+    const size: StageSize = { w: 1000, h: 700 }
+    const under: AtlasCalloutItem = {
+      kind: 'pip',
+      key: 'part:under',
+      id: 'under',
+      title: 'Under',
+      bucket: 'progress'
+    }
+    const over: AtlasCalloutItem = {
+      kind: 'part',
+      key: 'part:over',
+      id: 'over',
+      title: 'Over',
+      glance: '',
+      bucket: 'progress',
+      waiting: false
+    }
+    /* Under's real silhouette is 200px wide; the centred slot for Over
+     * (above its anchor) would sit inside it. Under's pip stands aside
+     * so the escape corridor's leader stays clean. */
+    const anchors = new Map<string, ScreenAnchor>([
+      ['part:under', { x: 460, y: 300, groundX: 460, groundY: 600, visible: true, silhouette: { x0: 400, y0: 300, x1: 600, y1: 600 } }],
+      ['part:over', { x: 500, y: 550, groundX: 500, groundY: 590, visible: true, silhouette: { x0: 470, y0: 510, x1: 530, y1: 590 } }]
+    ])
+    const layout = layoutCallouts([under, over], anchors, size)
+    const o = layout.offsets.get('part:over') as { dx: number; dy: number; w: number; h: number }
+    const left = 500 + o.dx
+    const right = left + o.w
+    const top = 550 + o.dy
+    const bottom = top + o.h
+    const overlaps =
+      left < 600 && 400 < right && top < 600 && 300 < bottom
+    expect(overlaps, `over avoids under's silhouette, got ${left.toFixed(0)}-${right.toFixed(0)} x ${top.toFixed(0)}-${bottom.toFixed(0)}`).toBe(false)
+  })
+
 
   it('keeps shrinking past cards that are already pips', () => {
     /* Anchors a few pixels apart: pips overlap each other at once, and

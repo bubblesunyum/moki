@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { AnchorFeed, AnchorMap, StageSize } from '../scene/contract'
-import { clampToStage, layoutCallouts } from './calloutLayout'
+import { layoutCallouts } from './calloutLayout'
+import { clampToStage } from './calloutSlots'
 import { leaderPathFor } from './calloutLeader'
 import { createTextMeasurer } from './textMeasure'
 import { DistrictCallout } from './DistrictCallout'

@@ -1,5 +1,6 @@
-/* Atlas key: one quiet row of glyphs, bottom left. 11px faint text,
- * glyphs in the callout ink except the amber decision mark. */
+/* Atlas key: one quiet row of glyphs, bottom left, on a soft glass strip
+ * so text and icons hold AA against the scene. 11px faint text, glyphs
+ * in the callout ink except the amber decision mark. */
 
 .moki-atlas-key {
   position: absolute;
@@ -11,10 +12,15 @@
 .moki-atlas-key-list {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 7px 12px;
+  background: var(--moki-atlas-callout-glass);
+  border: 1px solid var(--moki-atlas-callout-edge);
+  border-radius: 6px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .moki-atlas-key-list.is-open {
@@ -22,12 +28,7 @@
   align-items: flex-start;
   gap: 8px;
   margin-top: 8px;
-  background: var(--moki-atlas-callout-glass);
-  border: 1px solid var(--moki-atlas-callout-edge);
-  border-radius: 6px;
   padding: 10px 12px;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 
 .moki-atlas-key-item {
@@ -44,6 +45,18 @@
 
 .moki-atlas-key-glyph.is-amber {
   color: var(--moki-atlas-decision);
+}
+
+.moki-atlas-key-glyphs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.moki-atlas-key-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .moki-atlas-key.is-collapsed {

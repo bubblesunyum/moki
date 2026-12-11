@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import type { AnchorFeed, AnchorMap, ScreenAnchor, StageSize } from '../scene/contract'
 import { AtlasCallouts } from './AtlasCallouts'
 import { layoutCallouts } from './calloutLayout'
+import { DISTRICT_SINGLE_H } from './calloutSize'
 import type { AtlasCalloutItem } from './calloutTypes'
 
 afterEach(cleanup)
@@ -101,6 +102,30 @@ describe('AtlasCallouts', () => {
     expect(screen.getByTestId('atlas-callout-district:Product-button').textContent).toContain('done')
   })
 
+  it('renders a wordless district on one line, dots beside the title', () => {
+    const wordless: AtlasCalloutItem = {
+      kind: 'district',
+      key: 'district:Legal and operations',
+      name: 'Legal and operations',
+      parts: [
+        { id: 'a', bucket: 'early' },
+        { id: 'b', bucket: 'notStarted' }
+      ],
+      decisionCount: 0
+    }
+    const settled = new Map([['district:Legal and operations', anchor(300, 400)]])
+    const { feed } = makeFeed(settled)
+    render(<AtlasCallouts items={[wordless]} settled={settled} feed={feed} size={SIZE} onOpen={vi.fn()} />)
+    const button = screen.getByTestId('atlas-callout-district:Legal and operations-button')
+    expect(button.textContent).toContain('Legal and operations')
+    expect(button.querySelectorAll('.moki-atlas-pip')).toHaveLength(2)
+    /* One line only: dots and title share the sub row, no second line. */
+    expect(button.querySelectorAll('.moki-atlas-callout-sub')).toHaveLength(1)
+    expect(button.querySelector('.moki-atlas-callout-sub')?.className).toContain('is-single')
+    expect(button.getAttribute('aria-label')).toBe('Legal and operations, 2 parts')
+    expect(button.style.height).toBe(`${DISTRICT_SINGLE_H}px`)
+  })
+
   it('moves nodes on feed ticks without React renders and unsubscribes on unmount', () => {
     let renders = 0
     const settled = settledMap()
@@ -163,6 +188,41 @@ describe('AtlasCallouts', () => {
     const offset = layoutCallouts(ITEMS, settled, SIZE).offsets.get('district:Product') as { w: number; h: number }
     expect(Number(x)).toBeLessThanOrEqual(SIZE.w - offset.w)
     expect(Number(y)).toBeLessThanOrEqual(SIZE.h - offset.h)
+  })
+
+  it('keeps the label while any of its silhouette shows, clamped to the edge', () => {
+    const settled = settledMap()
+    const live = new Map(settled)
+    /* Part anchor leaves through the top, but its silhouette still
+     * touches the stage: the label stays, clamped, leader on the
+     * visible stretch. */
+    live.set('part:vouch', {
+      x: 650,
+      y: -30,
+      groundX: 650,
+      groundY: 120,
+      visible: true,
+      silhouette: { x0: 600, y0: -30, x1: 700, y1: 120 }
+    })
+    const { feed, listeners } = makeFeed(live)
+    render(<AtlasCallouts items={ITEMS} settled={settled} feed={feed} size={SIZE} onOpen={vi.fn()} />)
+    for (const listener of listeners) listener(live)
+    const node = screen.getByTestId('atlas-callout-part:vouch')
+    expect(node.style.opacity).not.toBe('0')
+    const leaders = screen.getByTestId('atlas-leaders').querySelectorAll('path')
+    const d = leaders[1]?.getAttribute('d') ?? ''
+    expect(d).toMatch(/^M/)
+    /* Fully gone: silhouette leaves the stage, so does the label. */
+    live.set('part:vouch', {
+      x: 650,
+      y: -300,
+      groundX: 650,
+      groundY: -150,
+      visible: false,
+      silhouette: { x0: 600, y0: -300, x1: 700, y1: -150 }
+    })
+    for (const listener of listeners) listener(live)
+    expect(node.style.opacity).toBe('0')
   })
 
   it('paints every box at its layout size, so leaders meet the box edge', () => {

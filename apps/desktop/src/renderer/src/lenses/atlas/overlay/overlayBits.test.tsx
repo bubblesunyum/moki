@@ -91,11 +91,12 @@ describe('AtlasHud', () => {
 })
 
 describe('AtlasKey', () => {
-  it('renders the four entries in one row when wide', () => {
+  it('renders the entries in one row when wide', () => {
     render(<AtlasKey stageWidth={1200} />)
     const list = screen.getByTestId('atlas-key-list')
-    expect(list.textContent).toContain('built so far')
+    expect(list.textContent).toContain('built · to build')
     expect(list.textContent).toContain('waiting on a decision')
+    expect(list.textContent).toContain('moving · waiting · done')
     expect(list.textContent).toContain('critical path')
     expect(list.textContent).toContain('recent edits')
   })

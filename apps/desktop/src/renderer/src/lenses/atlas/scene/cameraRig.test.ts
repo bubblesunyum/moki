@@ -177,6 +177,17 @@ describe('settledAnchors', () => {
         const anchors = settledAnchors(model, view, size)
         for (const [key, anchor] of anchors) {
           if (!anchor.visible) continue
+          /* Silhouette anchors live while any of the building shows: the
+           * box clamps to the edge, so the tip itself may sit off stage
+           * while the silhouette still touches it. */
+          const sil = anchor.silhouette
+          if (sil !== undefined) {
+            expect(sil.x1, `${key} silhouette right`).toBeGreaterThanOrEqual(0)
+            expect(sil.x0, `${key} silhouette left`).toBeLessThanOrEqual(size.w)
+            expect(sil.y1, `${key} silhouette bottom`).toBeGreaterThanOrEqual(0)
+            expect(sil.y0, `${key} silhouette top`).toBeLessThanOrEqual(size.h)
+            continue
+          }
           expect(anchor.x, `${key} x`).toBeGreaterThanOrEqual(0)
           expect(anchor.x, `${key} x`).toBeLessThanOrEqual(size.w)
           expect(anchor.y, `${key} y`).toBeGreaterThanOrEqual(0)
