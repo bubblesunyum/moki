@@ -9,6 +9,7 @@ let package = Package(
         .library(name: "MokiHelperCore", targets: ["MokiHelperCore"]),
         .library(name: "MokiMessages", targets: ["MokiMessages"]),
         .executable(name: "moki-imessage", targets: ["moki-imessage"]),
+        .executable(name: "moki-messages-agent", targets: ["moki-messages-agent"]),
     ],
     dependencies: [
         .package(path: "../../psymail-mini"),
@@ -31,6 +32,13 @@ let package = Package(
         .executableTarget(
             name: "moki-imessage",
             dependencies: ["MokiMessages"]
+        ),
+        // The only process that ever holds Full Disk Access: launchd starts it
+        // on demand from its socket; it answers read-only queries and exits.
+        .executableTarget(
+            name: "moki-messages-agent",
+            dependencies: ["MokiMessages"],
+            linkerSettings: [.linkedFramework("Security")]
         ),
         .testTarget(
             name: "MokiMessagesTests",

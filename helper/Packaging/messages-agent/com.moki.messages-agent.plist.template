@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.moki.messages-agent</string>
+	<key>Program</key>
+	<string>__PROGRAM__</string>
+	<key>Sockets</key>
+	<dict>
+		<key>Listener</key>
+		<dict>
+			<key>SockPathName</key>
+			<string>__SOCKPATH__</string>
+			<key>SockPathMode</key>
+			<integer>384</integer>
+			<key>SockType</key>
+			<string>stream</string>
+			<key>SockFamily</key>
+			<string>Unix</string>
+		</dict>
+	</dict>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>com.moki.messages-agent</string>
+	</array>
+</dict>
+</plist>

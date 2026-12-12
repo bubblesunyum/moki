@@ -4,6 +4,49 @@ Read-only command-line reader for local Apple Messages. It searches and lists
 what is already on this Mac: no network, no writes, no sending (there is
 deliberately no send command).
 
+## Architecture: the CLI never reads your messages itself
+
+`moki-imessage` never opens `~/Library/Messages/chat.db` or the AddressBook
+in normal use. Every command builds a query and asks the **Moki Messages
+Agent** — a small signed app that is the only thing holding Full Disk Access
+— over a Unix-domain socket. Least privilege in practice: Claude, Terminal,
+and the CLI itself are never granted access to your messages; only the agent
+app is.
+
+- Install: `scripts/imessage-agent install`. This signs the CLI, installs the
+  agent app to `~/Applications/Moki Messages Agent.app`, and loads its
+  launchd job.
+- The CLI reaches the agent at
+  `~/Library/Application Support/Moki/messages-agent.sock`
+  (override with `--socket PATH`). The socket file is mode `0600` inside a
+  `0700` directory, so only your user can connect; there is no network port.
+  launchd starts the agent on demand the first time the CLI connects, and the
+  agent exits after 30 s idle.
+- The agent only answers a client running as the same user whose binary
+  satisfies the code-signing requirement baked into the agent at install
+  time (expected identifier `com.moki.imessage`, installed and signed at
+  `~/.local/bin/moki-imessage`).
+- Residual risk, stated plainly: any program running as you that can run the
+  signed CLI can query your messages through it, read-only.
+
+## Full Disk Access (one-time, for the agent only)
+
+If the agent reports it can't read Messages yet:
+
+1. Open System Settings → Privacy & Security → Full Disk Access.
+2. Turn on **"Moki Messages Agent"** (add `~/Applications/Moki Messages
+   Agent.app` with `+` if it's not listed).
+3. No restart needed — try the command again.
+
+Never grant Full Disk Access to Claude or Terminal for this; they don't need
+it.
+
+## Uninstall
+
+`scripts/imessage-agent uninstall`. This unloads the launchd job
+(`com.moki.messages-agent`), removes the agent app and the socket directory,
+and leaves your messages untouched.
+
 ## Build
 
 ```sh
@@ -11,17 +54,6 @@ cd helper && swift build -c release --product moki-imessage
 ```
 
 The binary lands at `helper/.build/release/moki-imessage`.
-
-## Full Disk Access (one-time)
-
-macOS gates `~/Library/Messages/chat.db` and the AddressBook behind Full Disk
-Access. If the tool reports access denied: System Settings → Privacy &
-Security → Full Disk Access → turn on Claude (add it with + if it's not
-listed), then quit and reopen Claude.
-
-1. Open System Settings → Privacy & Security → Full Disk Access.
-2. Turn on Claude (add it with + if it's not listed).
-3. Quit and reopen Claude, then try again.
 
 ## Examples
 
@@ -41,10 +73,13 @@ moki-imessage chats --limit 10
 # Who is "Sam" in the AddressBook
 moki-imessage contacts Sam
 
-# Readiness check (exit 0 means chat.db is readable)
+# Readiness check (exit 0 means the agent answered and chat.db is readable)
 moki-imessage doctor
 
-# Fixtures instead of the real libraries
+# Talk to an agent socket somewhere else
+moki-imessage --socket /tmp/messages-agent.sock doctor
+
+# Fixtures instead of the real libraries (direct in-process mode, no agent)
 moki-imessage --db /tmp/fixture/chat.db --contacts-dir /tmp/fixture/AB search --json
 ```
 
@@ -55,16 +90,28 @@ first (chronological) — plain output and `--json` alike. Dates passed with
 If Messages has chat.db busy, `search` and `chats` read an immutable snapshot
 instead and print one stderr note that the newest unsynced messages may be
 missing (`doctor` reports the fallback as `immutable fallback: yes`). If
-contacts are unreadable, `search` and `chats` print one stderr warning and
-show raw handles instead of names; `contacts NAME` exits 2 with the Full Disk
-Access fix above.
+contacts are unreadable, `search` and `chats` show raw handles instead of
+names; `contacts NAME` with no match exits 1, and a denied AddressBook exits 2
+with the Full Disk Access fix above. `doctor` never prints message text.
+
+Exit codes: 0 ok · 1 failed (or no contact match) · 2 Full Disk Access needed
+· 3 agent not installed · 4 client rejected · 64 bad usage.
+
+## Direct `--db` mode (fixtures and development)
+
+Passing `--db PATH` (and optionally `--contacts-dir PATH`) answers the request
+in-process through the same request handling the agent uses, instead of
+talking to the agent over the socket. It exists for fixture databases and
+development — not for dodging Full Disk Access on real data.
 
 ## Read-only guarantee
 
 - The database is opened `mode=ro` with `query_only=1`; if that open fails the
-  tool retries once with `immutable=1` and `doctor` reports it. It is never
-  opened writable, and the tool never writes any file.
+  agent retries once with `immutable=1` and `doctor` reports it. It is never
+  opened writable, and neither the agent nor the CLI ever writes any file or
+  sends anything.
 - The `moki-imessage` target has no package dependencies and no networking
-  APIs: no URLSession, Network, sockets, or child processes.
+  APIs: no URLSession, Network, sockets to the network, or child processes.
+  Its only IPC is the Unix-domain socket to the agent.
 - Message text is only ever printed as the command's requested output, never
   to logs or diagnostics.

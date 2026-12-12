@@ -4,7 +4,7 @@ import Foundation
 // Everything here is a value; nothing here can write to a source.
 
 /// What to look for. Every filter is optional; they combine with AND.
-public struct MessageQuery: Sendable, Equatable {
+public struct MessageQuery: Sendable, Equatable, Codable {
     /// A contact name ("Sam", "Sam Rivera") or a raw handle fragment
     /// ("+1415555", "sam@example.com").
     public var person: String?

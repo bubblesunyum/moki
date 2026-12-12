@@ -9,15 +9,23 @@ public enum ExitCode {
     public static let ok: Int32 = 0
     public static let error: Int32 = 1
     public static let accessDenied: Int32 = 2
+    public static let notRunning: Int32 = 3
+    public static let clientRejected: Int32 = 4
     public static let usage: Int32 = 64
 }
+
+/// Version string the CLI reports when it answers requests in-process
+/// (direct `--db`/`--contacts-dir` mode).
+public let cliVersion = "0.1.0"
 
 public struct GlobalOptions: Sendable, Equatable {
     public var dbPath: String?
     public var contactsDir: String?
-    public init(dbPath: String? = nil, contactsDir: String? = nil) {
+    public var socketPath: String?
+    public init(dbPath: String? = nil, contactsDir: String? = nil, socketPath: String? = nil) {
         self.dbPath = dbPath
         self.contactsDir = contactsDir
+        self.socketPath = socketPath
     }
 }
 
@@ -101,13 +109,18 @@ public func parseArguments(_ argv: [String], calendar: Calendar = .current) thro
     var i = 0
     while i < tokens.count {
         let t = tokens[i]
-        if t == "--db" || t == "--contacts-dir" {
+        if t == "--db" || t == "--contacts-dir" || t == "--socket" {
             guard i + 1 < tokens.count else { throw ParseError.missingValue(t) }
-            if t == "--db" { globals.dbPath = tokens[i + 1] } else { globals.contactsDir = tokens[i + 1] }
+            if t == "--db" { globals.dbPath = tokens[i + 1] }
+            else if t == "--contacts-dir" { globals.contactsDir = tokens[i + 1] }
+            else { globals.socketPath = tokens[i + 1] }
             i += 2
-        } else if let (flag, value) = splitInline(t), flag == "--db" || flag == "--contacts-dir" {
+        } else if let (flag, value) = splitInline(t),
+            flag == "--db" || flag == "--contacts-dir" || flag == "--socket" {
             guard !value.isEmpty else { throw ParseError.missingValue(flag) }
-            if flag == "--db" { globals.dbPath = value } else { globals.contactsDir = value }
+            if flag == "--db" { globals.dbPath = value }
+            else if flag == "--contacts-dir" { globals.contactsDir = value }
+            else { globals.socketPath = value }
             i += 1
         } else {
             rest.append(t)
@@ -251,6 +264,55 @@ public func parseDay(_ value: String, flag: String, calendar: Calendar) throws -
     return date
 }
 
+// MARK: - Agent requests (pure)
+
+/// True when the CLI should answer in-process instead of asking the agent:
+/// `--db` or `--contacts-dir` selects fixture/development mode.
+public func isDirectMode(_ globals: GlobalOptions) -> Bool {
+    globals.dbPath != nil || globals.contactsDir != nil
+}
+
+public func messageQuery(from options: SearchOptions) -> MessageQuery {
+    MessageQuery(
+        person: options.person, keyword: options.keyword,
+        since: options.since, until: options.untilExclusive, chat: options.chat,
+        includeGroups: options.includeGroups, includeReactions: options.includeReactions,
+        limit: options.limit
+    )
+}
+
+/// Every command builds one AgentRequest; only the transport differs
+/// (Unix socket by default, in-process AgentHandler in direct mode).
+public func agentRequest(for command: Subcommand) -> AgentRequest {
+    switch command {
+    case .search(let options):
+        return .search(messageQuery(from: options))
+    case .chats(let limit, _):
+        return .chats(limit: limit)
+    case .contacts(let name):
+        return .contacts(name: name)
+    case .doctor:
+        return .status
+    }
+}
+
+// MARK: - Agent error messages (pure)
+
+public func notInstalledMessage() -> String {
+    "moki-imessage: the Moki Messages agent isn't installed or loaded. Install it: scripts/imessage-agent install"
+}
+
+public func agentAccessDeniedMessage() -> String {
+    """
+    moki-imessage: the Moki Messages agent can't read Messages yet.
+    One-time fix: System Settings → Privacy & Security → Full Disk Access → turn on "Moki Messages Agent" (add ~/Applications/Moki Messages Agent.app with + if it's not listed). No restart needed.
+    """
+}
+
+public func clientRejectedMessage() -> String {
+    "moki-imessage: this moki-imessage binary isn't the signed one the agent trusts; use ~/.local/bin/moki-imessage (scripts/imessage-agent install signs it)"
+}
+
 // MARK: - Formatting (pure)
 
 /// One search hit on one line. dateString is the message date rendered
@@ -306,10 +368,50 @@ public func formatChatLine(_ chat: ChatSummary, dateString: String) -> String {
     return "\(dateString)  \(chat.name) \(kind) · \(formatCount(chat.messageCount))"
 }
 
-public let usageText: String = """
-    Usage: moki-imessage [--db PATH] [--contacts-dir PATH] <command> [options]
+/// One line per handle ("Name <handle>"); a match with no handles prints
+/// just the name.
+public func formatContactLines(_ matches: [ContactMatch]) -> [String] {
+    var lines: [String] = []
+    for match in matches {
+        if match.handles.isEmpty {
+            lines.append(match.name)
+        } else {
+            for handle in match.handles {
+                lines.append("\(match.name) <\(handle)>")
+            }
+        }
+    }
+    return lines
+}
 
-    Read-only local iMessage reader. No network, no writes, no sending.
+/// Doctor detail lines from an agent status report. The agent-reachability
+/// line is transport-dependent and printed by the caller.
+public func formatStatusLines(_ status: AgentStatus) -> [String] {
+    let chatLine: String
+    switch status.chatDatabase {
+    case .ok:
+        chatLine = "chat.db: readable"
+    case .accessDenied:
+        chatLine = "chat.db: access denied"
+    case .notFound:
+        chatLine = "chat.db: not found"
+    }
+    let contactsLine = status.contactCount.map { "contacts: \($0) loaded" }
+        ?? "contacts: unavailable (access denied)"
+    return [
+        chatLine,
+        contactsLine,
+        "immutable fallback: \(status.openedImmutable ? "yes" : "no")",
+        "version: \(status.version)",
+    ]
+}
+
+public let usageText: String = """
+    Usage: moki-imessage [--db PATH] [--contacts-dir PATH] [--socket PATH] <command> [options]
+
+    Read-only local iMessage reader. Every command asks the Moki Messages
+    agent over a Unix socket — the CLI never opens chat.db itself. No
+    network, no writes, no sending.
 
     Commands:
       search [--person NAME|HANDLE] [--keyword TEXT] [--since YYYY-MM-DD]
@@ -323,13 +425,17 @@ public let usageText: String = """
       contacts NAME
         Contact names and handles matching NAME, one per line.
       doctor
-        Check chat.db readability, contacts, and the immutable fallback.
+        Check the agent, chat.db readability, contacts, and the immutable fallback.
 
     Global options:
-      --db PATH            Use PATH as chat.db (default ~/Library/Messages/chat.db).
-      --contacts-dir PATH  Load contacts from PATH instead of the AddressBook.
+      --db PATH            Answer in-process from PATH as chat.db (fixtures
+                           and development) instead of asking the agent.
+      --contacts-dir PATH  Load contacts from PATH instead of the AddressBook
+                           (implies in-process mode).
+      --socket PATH        Talk to the agent at PATH instead of the default
+                           socket (~/Library/Application Support/Moki/messages-agent.sock).
       -h, --help           Show this help.
 
     Exit codes: 0 ok · 1 failed (or no contact match) · 2 Full Disk Access
-    needed · 64 bad usage.
+    needed · 3 agent not installed · 4 client rejected · 64 bad usage.
     """

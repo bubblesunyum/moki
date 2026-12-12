@@ -1,0 +1,430 @@
+#!/bin/bash
+# scripts/imessage-agent — install, uninstall, or report status for
+# Moki Messages Agent.app and its launchd socket job.
+#
+# Full Disk Access goes ONLY to "Moki Messages Agent.app" (bundle id
+# com.moki.messages-agent). The moki-imessage CLI never reads chat.db itself;
+# it asks the agent over a Unix-domain socket. launchd starts the agent on
+# demand from that socket (no RunAtLoad, no KeepAlive); the agent exits idle.
+#
+# Reinstalling is idempotent. Updating the binary with the same Developer
+# identity keeps the TCC grant: the bundle's designated requirement is
+# unchanged, so the system still recognises it. (With ad-hoc signing there is
+# no stable requirement, so the FDA grant must be redone after every
+# reinstall.)
+#
+# Test in a scratch home without touching the real install:
+#   MOKI_AGENT_DRY_RUN=1 scripts/imessage-agent install --home /tmp/scratch
+# Real paths follow --home (default $MOKI_HOME or $HOME). With --home pointing
+# elsewhere, launchctl steps are printed (dry run) or skipped, never run
+# against the scratch plist.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+ROOT="$(dirname "$SCRIPT_DIR")"
+PACKAGING_DIR="$ROOT/helper/Packaging/messages-agent"
+INFO_TEMPLATE="$PACKAGING_DIR/Info.plist.template"
+LAUNCH_TEMPLATE="$PACKAGING_DIR/com.moki.messages-agent.plist.template"
+LABEL="com.moki.messages-agent"
+CLI_IDENTIFIER="com.moki.imessage"
+
+DRY_RUN="${MOKI_AGENT_DRY_RUN:-0}"
+HOME_DIR="${MOKI_HOME:-$HOME}"
+CMD=""
+
+APP_DIR=""
+APP_EXE=""
+APP_PLIST=""
+BIN_DIR=""
+CLI_BIN=""
+LAUNCH_PLIST=""
+SUPPORT_DIR=""
+SOCK_PATH=""
+UID_NUM=""
+
+# Install-step state, set by each build_products/pick_identity/... function.
+AGENT_BUILD=""
+CLI_BUILD=""
+INSTALL_VERSION=""
+INSTALL_SIGN=""
+INSTALL_TEAM=""
+INSTALL_ADHOC=0
+INSTALL_REQUIREMENT=""
+
+usage() {
+  cat <<EOF
+usage: imessage-agent [--home DIR] <install|uninstall|status>
+
+  install    build, sign, and install Moki Messages Agent.app, the
+             moki-imessage CLI, and the launchd socket job
+  uninstall  unload the job and remove the app, plist, socket, and CLI
+  status     report plist, job, signature, and socket state
+
+options:
+  --home DIR, --prefix DIR  assemble under DIR instead of \$HOME
+                            (default: \$MOKI_HOME or \$HOME)
+
+env:
+  MOKI_AGENT_DRY_RUN=1  print every command instead of running it
+  MOKI_SIGN_IDENTITY    codesigning identity (default: first
+                        "Apple Development" identity, else ad-hoc "-")
+  MOKI_VERSION          version stamped into Info.plist (default: 1.0.0)
+EOF
+}
+
+log_step() {
+  printf '%s\n' "$*"
+}
+
+# run_or_print <cmd...>: run it, or print "+ <cmd...>" when MOKI_AGENT_DRY_RUN=1.
+run_or_print() {
+  if [ "$DRY_RUN" = "1" ]; then
+    printf '+ %s\n' "$*"
+  else
+    "$@"
+  fi
+}
+
+init_paths() {
+  APP_DIR="$HOME_DIR/Applications/Moki Messages Agent.app"
+  APP_EXE="$APP_DIR/Contents/MacOS/moki-messages-agent"
+  APP_PLIST="$APP_DIR/Contents/Info.plist"
+  BIN_DIR="$HOME_DIR/.local/bin"
+  CLI_BIN="$BIN_DIR/moki-imessage"
+  LAUNCH_PLIST="$HOME_DIR/Library/LaunchAgents/$LABEL.plist"
+  SUPPORT_DIR="$HOME_DIR/Library/Application Support/Moki"
+  SOCK_PATH="$SUPPORT_DIR/messages-agent.sock"
+  UID_NUM="$(id -u)"
+}
+
+# resolve_identity: set SIGN_IDENTITY and TEAM_ID (empty when ad-hoc).
+resolve_identity() {
+  SIGN_IDENTITY=""
+  TEAM_ID=""
+  if [ -n "${MOKI_SIGN_IDENTITY:-}" ]; then
+    SIGN_IDENTITY="$MOKI_SIGN_IDENTITY"
+  else
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/^.*"\(Apple Development[^"]*\)".*/\1/p' | head -n 1 || true)"
+  fi
+  if [ -z "$SIGN_IDENTITY" ] || [ "$SIGN_IDENTITY" = "-" ]; then
+    SIGN_IDENTITY="-"
+    return 0
+  fi
+  local subject
+  subject="$(security find-certificate -c "$SIGN_IDENTITY" -p 2>/dev/null | openssl x509 -noout -subject 2>/dev/null || true)"
+  # The Apple Development certificate's subject OU is the Team ID, and the
+  # designated requirement anchors on it (certificate leaf[subject.OU] = ...),
+  # so the OU extracted here is what the install bakes into
+  # MokiAllowedClientRequirement.
+  TEAM_ID="$(printf '%s\n' "$subject" | sed -n 's/.*OU *= *\([^/,]*\).*/\1/p' | head -n 1 || true)"
+}
+
+# fill_plist <template> <dest> <assign>...: fill a plist template without sed.
+# Each <assign> is either DOTTED.KEY=VALUE (VALUE taken literally through the
+# environment, so quotes in values stay XML-safe via plistlib, never
+# interpolated into XML or Python source) or a raw Python statement run with
+# `d` bound to the loaded plist.
+fill_plist() {
+  local template="$1" dest="$2"
+  shift 2
+  if [ "$DRY_RUN" = "1" ]; then
+    printf '+ python3 - < fill %s from template (%s)\n' "$dest" "$*"
+    return 0
+  fi
+  local assign key value
+  local count=0
+  local py_extra=""
+  local env_args=()
+  for assign in "$@"; do
+    key="${assign%%=*}"
+    if [[ "$assign" == *"="* && "$key" =~ ^[A-Za-z_][A-Za-z0-9_.]*$ ]]; then
+      value="${assign#*=}"
+      env_args+=("FILL_KEY_$count=$key" "FILL_VAL_$count=$value")
+      count=$((count + 1))
+    else
+      py_extra+="$assign
+"
+    fi
+  done
+  env_args+=("FILL_COUNT=$count" "FILL_PY=$py_extra")
+  FILL_TEMPLATE="$template" FILL_DEST="$dest" env "${env_args[@]}" python3 - <<'PYEOF'
+import os
+import plistlib
+with open(os.environ["FILL_TEMPLATE"], "rb") as f:
+    d = plistlib.load(f)
+for i in range(int(os.environ["FILL_COUNT"])):
+    key = os.environ["FILL_KEY_%d" % i]
+    value = os.environ["FILL_VAL_%d" % i]
+    node = d
+    parts = key.split(".")
+    for part in parts[:-1]:
+        child = node.get(part)
+        if not isinstance(child, dict):
+            child = {}
+            node[part] = child
+        node = child
+    node[parts[-1]] = value
+extra = os.environ["FILL_PY"]
+if extra:
+    exec(extra, {"d": d, "os": os})
+with open(os.environ["FILL_DEST"], "wb") as f:
+    plistlib.dump(d, f)
+PYEOF
+}
+
+# launchctl_bootout [skip-note]: boot out the job, ignoring failure when it was
+# never loaded. Shared by load and unload.
+launchctl_bootout() {
+  if [ "$DRY_RUN" = "1" ]; then
+    printf '+ launchctl bootout gui/%s/%s (ignore failure)\n' "$UID_NUM" "$LABEL"
+  elif [ "$HOME_DIR" != "$HOME" ]; then
+    log_step "${1:-note: --home given, skipping launchctl}"
+  else
+    launchctl bootout "gui/$UID_NUM/$LABEL" 2>/dev/null || true
+  fi
+}
+
+# launchctl_load <plist>: bootout-then-bootstrap, skipped for scratch homes.
+launchctl_load() {
+  launchctl_bootout "note: --home given, skipping launchctl (assembled only)"
+  if [ "$DRY_RUN" = "1" ]; then
+    printf '+ launchctl bootstrap gui/%s %s\n' "$UID_NUM" "$1"
+  elif [ "$HOME_DIR" = "$HOME" ]; then
+    launchctl bootstrap "gui/$UID_NUM" "$1"
+  fi
+}
+
+# launchctl_unload: bootout, skipped for scratch homes.
+launchctl_unload() {
+  launchctl_bootout "note: --home given, skipping launchctl (nothing loaded from scratch)"
+}
+
+build_products() {
+  log_step "1/9 building helper products (release)"
+  (cd "$ROOT/helper" || exit 1; run_or_print swift build -c release --product moki-messages-agent)
+  (cd "$ROOT/helper" || exit 1; run_or_print swift build -c release --product moki-imessage)
+  AGENT_BUILD="$ROOT/helper/.build/release/moki-messages-agent"
+  CLI_BUILD="$ROOT/helper/.build/release/moki-imessage"
+}
+
+pick_identity() {
+  log_step "2/9 picking signing identity"
+  INSTALL_SIGN=""
+  INSTALL_TEAM=""
+  INSTALL_ADHOC=0
+  if [ "$DRY_RUN" = "1" ]; then
+    printf '+ security find-identity -v -p codesigning\n'
+    printf '+ security find-certificate -c "<identity>" -p | openssl x509 -noout -subject\n'
+    INSTALL_SIGN="${MOKI_SIGN_IDENTITY:-<detected-identity>}"
+    if [ "$INSTALL_SIGN" = "-" ]; then
+      INSTALL_ADHOC=1
+    else
+      INSTALL_TEAM="<team-id>"
+    fi
+  else
+    resolve_identity
+    INSTALL_SIGN="$SIGN_IDENTITY"
+    INSTALL_TEAM="$TEAM_ID"
+    if [ "$INSTALL_SIGN" = "-" ] || [ -z "$INSTALL_TEAM" ]; then
+      INSTALL_ADHOC=1
+    fi
+  fi
+  if [ "$INSTALL_ADHOC" -eq 1 ]; then
+    log_step "warning: ad-hoc signing — the Full Disk Access grant will need redoing after every reinstall"
+  else
+    log_step "signing as $INSTALL_SIGN (team $INSTALL_TEAM)"
+  fi
+}
+
+install_cli() {
+  log_step "3/9 installing CLI to $CLI_BIN"
+  run_or_print mkdir -p "$BIN_DIR"
+  run_or_print cp "$CLI_BUILD" "$CLI_BIN"
+  run_or_print chmod 755 "$CLI_BIN"
+  # Sign the installed copy (not the build product): the agent checks the
+  # installed CLI against MokiAllowedClientRequirement at connect time.
+  run_or_print codesign --force --options runtime --identifier "$CLI_IDENTIFIER" --sign "$INSTALL_SIGN" "$CLI_BIN"
+}
+
+compute_requirement() {
+  log_step "4/9 computing client requirement"
+  INSTALL_REQUIREMENT=""
+  if [ "$INSTALL_ADHOC" -eq 0 ]; then
+    INSTALL_REQUIREMENT="identifier \"$CLI_IDENTIFIER\" and anchor apple generic and certificate leaf[subject.OU] = \"$INSTALL_TEAM\""
+  else
+    local cdhash=""
+    if [ "$DRY_RUN" = "1" ]; then
+      printf '+ codesign -dvvv %s (read CDHash=)\n' "$CLI_BIN"
+      cdhash="<cdhash>"
+    else
+      cdhash="$(codesign -dvvv "$CLI_BIN" 2>&1 | sed -n 's/^CDHash=\([0-9a-fA-F]*\).*/\1/p' | head -n 1)"
+    fi
+    INSTALL_REQUIREMENT="cdhash H\"$cdhash\""
+  fi
+}
+
+assemble_app() {
+  log_step "5/9 assembling $APP_DIR"
+  run_or_print mkdir -p "$APP_DIR/Contents/MacOS"
+  run_or_print cp "$AGENT_BUILD" "$APP_EXE"
+  run_or_print chmod 755 "$APP_EXE"
+  fill_plist "$INFO_TEMPLATE" "$APP_PLIST" \
+    "CFBundleShortVersionString=$INSTALL_VERSION" \
+    "CFBundleVersion=$INSTALL_VERSION" \
+    "MokiAllowedClientRequirement=$INSTALL_REQUIREMENT"
+  run_or_print plutil -lint "$APP_PLIST"
+  run_or_print codesign --force --options runtime --identifier "$LABEL" --sign "$INSTALL_SIGN" "$APP_DIR"
+  run_or_print codesign --verify --strict "$APP_DIR"
+}
+
+prepare_support_dir() {
+  log_step "6/9 ensuring $SUPPORT_DIR (0700)"
+  run_or_print mkdir -p "$SUPPORT_DIR"
+  run_or_print chmod 700 "$SUPPORT_DIR"
+}
+
+write_launch_agent() {
+  log_step "7/9 writing $LAUNCH_PLIST"
+  run_or_print mkdir -p "$(dirname "$LAUNCH_PLIST")"
+  fill_plist "$LAUNCH_TEMPLATE" "$LAUNCH_PLIST" \
+    "Program=$APP_EXE" \
+    "Sockets.Listener.SockPathName=$SOCK_PATH"
+  run_or_print plutil -lint "$LAUNCH_PLIST"
+}
+
+load_launch_agent() {
+  log_step "8/9 loading launchd job $LABEL"
+  launchctl_load "$LAUNCH_PLIST"
+}
+
+print_next_steps() {
+  log_step "9/9 next step: grant Full Disk Access, then verify"
+  cat <<EOF
+System Settings → Privacy & Security → Full Disk Access → click + → press ⌘⇧G, enter ~/Applications, choose "Moki Messages Agent" → Open, and make sure its switch is on. Claude, Terminal and other apps stay off.
+then: ~/.local/bin/moki-imessage doctor
+EOF
+}
+
+cmd_install() {
+  INSTALL_VERSION="${MOKI_VERSION:-1.0.0}"
+
+  build_products
+  pick_identity
+  install_cli
+  compute_requirement
+  assemble_app
+  prepare_support_dir
+  write_launch_agent
+  load_launch_agent
+  print_next_steps
+}
+
+cmd_uninstall() {
+  log_step "1/4 unloading launchd job $LABEL"
+  launchctl_unload
+
+  log_step "2/4 removing $LAUNCH_PLIST and $SOCK_PATH"
+  run_or_print rm -f "$LAUNCH_PLIST"
+  run_or_print rm -f "$SOCK_PATH"
+
+  log_step "3/4 removing $APP_DIR"
+  run_or_print rm -rf "$APP_DIR"
+
+  log_step "4/4 removing $CLI_BIN"
+  run_or_print rm -f "$CLI_BIN"
+
+  cat <<EOF
+If Full Disk Access was granted, remove "Moki Messages Agent" in
+System Settings > Privacy & Security > Full Disk Access.
+(This script never edits TCC.)
+EOF
+}
+
+cmd_status() {
+  if [ "$DRY_RUN" = "1" ]; then
+    printf '+ test -f %s (plist installed?)\n' "$LAUNCH_PLIST"
+    printf '+ launchctl print gui/%s/%s (job loaded? exit code)\n' "$UID_NUM" "$LABEL"
+    printf '+ codesign -dv %s (identifier, team)\n' "$APP_DIR"
+    printf '+ test -S %s && stat -f %%Lp %s (socket present + mode)\n' "$SOCK_PATH" "$SOCK_PATH"
+    return 0
+  fi
+
+  if [ -f "$LAUNCH_PLIST" ]; then
+    log_step "plist: installed ($LAUNCH_PLIST)"
+  else
+    log_step "plist: missing ($LAUNCH_PLIST)"
+  fi
+
+  if launchctl print "gui/$UID_NUM/$LABEL" >/dev/null 2>&1; then
+    log_step "job: loaded"
+  else
+    log_step "job: not loaded"
+  fi
+
+  if [ -e "$APP_DIR" ]; then
+    local summary="" identifier="" team=""
+    summary="$(codesign -dv "$APP_DIR" 2>&1 || true)"
+    identifier="$(printf '%s\n' "$summary" | sed -n 's/^Identifier=//p')"
+    team="$(printf '%s\n' "$summary" | sed -n 's/^TeamIdentifier=//p')"
+    if [ -n "$identifier" ]; then
+      log_step "app: signed (identifier $identifier, team ${team:-none})"
+    else
+      log_step "app: not signed ($APP_DIR)"
+    fi
+  else
+    log_step "app: missing ($APP_DIR)"
+  fi
+
+  if [ -S "$SOCK_PATH" ]; then
+    local mode=""
+    mode="$(stat -f '%Lp' "$SOCK_PATH")"
+    log_step "socket: present ($SOCK_PATH, mode $mode)"
+  else
+    log_step "socket: missing ($SOCK_PATH)"
+  fi
+}
+
+main() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --home|--prefix)
+        HOME_DIR="$2"
+        shift 2
+        ;;
+      --home=*|--prefix=*)
+        HOME_DIR="${1#*=}"
+        shift
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      install|uninstall|status)
+        if [ -n "$CMD" ]; then
+          printf 'imessage-agent: only one command allowed\n' >&2
+          usage >&2
+          exit 2
+        fi
+        CMD="$1"
+        shift
+        ;;
+      *)
+        printf 'imessage-agent: unknown argument: %s\n' "$1" >&2
+        usage >&2
+        exit 2
+        ;;
+    esac
+  done
+  if [ -z "$CMD" ]; then
+    usage >&2
+    exit 2
+  fi
+  init_paths
+  case "$CMD" in
+    install) cmd_install ;;
+    uninstall) cmd_uninstall ;;
+    status) cmd_status ;;
+  esac
+}
+
+main "$@"

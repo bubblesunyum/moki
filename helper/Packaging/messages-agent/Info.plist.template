@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Moki Messages Agent</string>
+	<key>CFBundleExecutable</key>
+	<string>moki-messages-agent</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.moki.messages-agent</string>
+	<key>CFBundleName</key>
+	<string>Moki Messages Agent</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__VERSION__</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>MokiAllowedClientRequirement</key>
+	<string>__REQUIREMENT__</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © Moki. All rights reserved.</string>
+</dict>
+</plist>

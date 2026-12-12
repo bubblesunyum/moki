@@ -1,8 +1,11 @@
 import Foundation
 import MokiMessages
 
-// Impure runner: loads contacts, opens chat.db read-only, prints results.
-// All parsing and line formatting lives in CLI.swift.
+// Impure runner: every command builds an AgentRequest and either asks the
+// Moki Messages agent over its Unix socket (the normal path — the CLI never
+// opens chat.db itself) or answers in-process via AgentHandler (direct mode:
+// --db/--contacts-dir, for fixtures and development). All parsing and line
+// formatting lives in CLI.swift; output here only ever renders AgentReply.
 
 exit(runCLI(CommandLine.arguments))
 
@@ -38,31 +41,141 @@ func runCLI(_ argv: [String]) -> Int32 {
     }
 }
 
+// MARK: - Transport
+
+/// One code path per command: build the request once, then either ask the
+/// agent over its socket or answer in-process in direct mode (calling
+/// AgentHandler directly on the decoded request — no JSON round trip, so
+/// dates and every other filter survive intact). Transport failures print
+/// their message and exit; direct mode cannot fail here because the handler
+/// answers every request with a reply.
+func fetchOrExit(globals: GlobalOptions, request: AgentRequest) -> AgentReply {
+    if isDirectMode(globals) {
+        let dbURL = globals.dbPath.map { URL(fileURLWithPath: $0) } ?? ChatDatabase.defaultURL
+        let roots = globals.contactsDir.map { [URL(fileURLWithPath: $0, isDirectory: true)] }
+            ?? ContactBook.defaultRoots
+        let handler = AgentHandler(chatDatabaseURL: dbURL, contactRoots: roots, version: cliVersion)
+        return handler.handle(request)
+    }
+    let socketPath = globals.socketPath ?? AgentWire.defaultSocketURL.path
+    do {
+        return try UnixSocket.request(request, socketPath: socketPath)
+    } catch let error as SocketError {
+        exit(handleSocketError(error))
+    } catch {
+        eprint("moki-imessage: agent request failed: \(String(describing: error))")
+        exit(ExitCode.error)
+    }
+}
+
+func handleSocketError(_ error: SocketError) -> Int32 {
+    switch error {
+    case .notRunning:
+        eprint(notInstalledMessage())
+        return ExitCode.notRunning
+    case .timedOut:
+        eprint("moki-imessage: timed out waiting for the Moki Messages agent")
+        return ExitCode.error
+    case .tooLarge:
+        eprint("moki-imessage: the Moki Messages agent reply was too large")
+        return ExitCode.error
+    case .io(let errno):
+        eprint("moki-imessage: could not reach the Moki Messages agent (io errno \(errno))")
+        return ExitCode.error
+    case .protocolError(let detail):
+        eprint("moki-imessage: bad reply from the Moki Messages agent (\(detail))")
+        return ExitCode.error
+    }
+}
+
+/// Shared failure mapping. The agent never puts message text in a failure,
+/// so failure.message is safe to print.
+func handleFailure(_ failure: AgentFailure) -> Int32 {
+    switch failure.code {
+    case .accessDenied:
+        eprint(agentAccessDeniedMessage())
+        return ExitCode.accessDenied
+    case .clientRejected:
+        eprint(clientRejectedMessage())
+        return ExitCode.clientRejected
+    case .notFound:
+        eprint("moki-imessage: chat.db not found")
+        return ExitCode.error
+    case .badRequest:
+        eprint("moki-imessage: bad request to the Moki Messages agent")
+        return ExitCode.error
+    case .internal:
+        eprint("moki-imessage: the Moki Messages agent hit an internal error")
+        return ExitCode.error
+    }
+}
+
+// MARK: - Reply unwrappers
+
+/// The agent answered something other than what this command asked for.
+/// Names the code only: replies never carry message text.
+func unexpectedReply() -> Never {
+    eprint("moki-imessage: unexpected reply from the Moki Messages agent")
+    exit(ExitCode.error)
+}
+
+func messagesOrExit(_ reply: AgentReply) -> ([MessageRecord], Bool) {
+    switch reply {
+    case .messages(let records, let openedImmutable):
+        return (records, openedImmutable)
+    case .failure(let failure):
+        exit(handleFailure(failure))
+    case .chats, .contacts, .status:
+        unexpectedReply()
+    }
+}
+
+func chatsOrExit(_ reply: AgentReply) -> ([ChatSummary], Bool) {
+    switch reply {
+    case .chats(let chats, let openedImmutable):
+        return (chats, openedImmutable)
+    case .failure(let failure):
+        exit(handleFailure(failure))
+    case .messages, .contacts, .status:
+        unexpectedReply()
+    }
+}
+
+func contactsOrExit(_ reply: AgentReply, name: String) -> [ContactMatch] {
+    switch reply {
+    case .contacts(let matches):
+        return matches
+    case .failure(let failure):
+        // A contacts lookup that matches nothing reports like today's
+        // empty AddressBook result, not like a missing database.
+        if failure.code == .notFound {
+            eprint("moki-imessage: no contacts matching \"\(name)\".")
+            exit(ExitCode.error)
+        }
+        exit(handleFailure(failure))
+    case .messages, .chats, .status:
+        unexpectedReply()
+    }
+}
+
+func statusOrExit(_ reply: AgentReply) -> AgentStatus {
+    switch reply {
+    case .status(let status):
+        return status
+    case .failure(let failure):
+        exit(handleFailure(failure))
+    case .messages, .chats, .contacts:
+        unexpectedReply()
+    }
+}
+
 // MARK: - Commands
 
 func runSearch(globals: GlobalOptions, options: SearchOptions) -> Int32 {
-    let (book, warning) = loadContactsBestEffort(contactsDir: globals.contactsDir)
-    if let warning { eprint(warning) }
-    let db: ChatDatabase
-    do {
-        db = try makeDatabase(dbPath: globals.dbPath, contacts: book)
-    } catch {
-        return handleDatabaseError(error, dbPath: globals.dbPath)
-    }
-    if db.openedImmutable { eprint(snapshotWarning()) }
-    let query = MessageQuery(
-        person: options.person, keyword: options.keyword,
-        since: options.since, until: options.untilExclusive, chat: options.chat,
-        includeGroups: options.includeGroups, includeReactions: options.includeReactions,
-        limit: options.limit
-    )
-    let records: [MessageRecord]
-    do {
-        records = try db.search(query)
-    } catch {
-        return handleDatabaseError(error, dbPath: globals.dbPath)
-    }
-    // db.search returns newest-first; print the newest N oldest first.
+    let (records, openedImmutable) = messagesOrExit(
+        fetchOrExit(globals: globals, request: agentRequest(for: .search(options))))
+    if openedImmutable { eprint(snapshotWarning()) }
+    // The agent returns newest-first; print those newest N oldest first.
     let ordered = Array(records.reversed())
     if options.json { return printJSON(ordered) }
     let formatter = messageDateFormatter()
@@ -73,21 +186,9 @@ func runSearch(globals: GlobalOptions, options: SearchOptions) -> Int32 {
 }
 
 func runChats(globals: GlobalOptions, limit: Int, json: Bool) -> Int32 {
-    let (book, warning) = loadContactsBestEffort(contactsDir: globals.contactsDir)
-    if let warning { eprint(warning) }
-    let db: ChatDatabase
-    do {
-        db = try makeDatabase(dbPath: globals.dbPath, contacts: book)
-    } catch {
-        return handleDatabaseError(error, dbPath: globals.dbPath)
-    }
-    if db.openedImmutable { eprint(snapshotWarning()) }
-    let chats: [ChatSummary]
-    do {
-        chats = try db.chats(limit: limit)
-    } catch {
-        return handleDatabaseError(error, dbPath: globals.dbPath)
-    }
+    let (chats, openedImmutable) = chatsOrExit(
+        fetchOrExit(globals: globals, request: agentRequest(for: .chats(limit: limit, json: json))))
+    if openedImmutable { eprint(snapshotWarning()) }
     if json { return printJSON(chats) }
     let day = dayDateFormatter()
     for chat in chats {
@@ -98,128 +199,38 @@ func runChats(globals: GlobalOptions, limit: Int, json: Bool) -> Int32 {
 }
 
 func runContacts(globals: GlobalOptions, name: String) -> Int32 {
-    let book: ContactBook
-    do {
-        book = try loadContactsThrowing(contactsDir: globals.contactsDir)
-    } catch {
-        if isAccessDenied(error) {
-            eprint(fullDiskAccessMessage())
-            return ExitCode.accessDenied
-        }
-        eprint("moki-imessage: cannot load contacts: \(describeError(error))")
-        return ExitCode.error
-    }
-    let handles = book.handles(matching: name)
-    if handles.isEmpty {
+    let matches = contactsOrExit(
+        fetchOrExit(globals: globals, request: agentRequest(for: .contacts(name: name))), name: name)
+    let lines = formatContactLines(matches)
+    if lines.isEmpty {
         eprint("moki-imessage: no contacts matching \"\(name)\".")
         return ExitCode.error
     }
-    for handle in handles {
-        print("\(book.name(for: handle) ?? handle) <\(handle)>")
-    }
+    for line in lines { print(line) }
     return ExitCode.ok
 }
 
 func runDoctor(globals: GlobalOptions) -> Int32 {
-    let path = globals.dbPath ?? ChatDatabase.defaultURL.path
-    let contactsResult = Result { try loadContactsThrowing(contactsDir: globals.contactsDir) }
-    let book = (try? contactsResult.get()) ?? ContactBook.empty
-    let contactsLine: String
-    switch contactsResult {
-    case .success(let loaded):
-        contactsLine = "contacts: \(loaded.count) loaded"
-    case .failure(let error):
-        if isAccessDenied(error) {
-            contactsLine = "contacts: unavailable (access denied)"
-        } else {
-            contactsLine = "contacts: unavailable (\(describeError(error)))"
-        }
+    let status = statusOrExit(fetchOrExit(globals: globals, request: agentRequest(for: .doctor)))
+    if isDirectMode(globals) {
+        print("agent: direct (in-process)")
+    } else {
+        let socketPath = globals.socketPath ?? AgentWire.defaultSocketURL.path
+        print("agent: reachable (\(socketPath))")
     }
-    do {
-        let db = try makeDatabase(dbPath: globals.dbPath, contacts: book)
-        _ = try db.chats(limit: 1)
-        print("chat.db: readable (\(path))")
-        print(contactsLine)
-        print("immutable fallback: \(db.openedImmutable ? "yes" : "no")")
+    for line in formatStatusLines(status) { print(line) }
+    switch status.chatDatabase {
+    case .ok:
         return ExitCode.ok
-    } catch {
-        if isAccessDenied(error) {
-            eprint(fullDiskAccessMessage())
-            return ExitCode.accessDenied
-        }
-        print("chat.db: unreadable (\(path)): \(describeError(error))")
-        print(contactsLine)
-        print("immutable fallback: unknown")
-        return ExitCode.error
-    }
-}
-
-// MARK: - Loading
-
-func loadContactsThrowing(contactsDir: String?) throws -> ContactBook {
-    if let dir = contactsDir {
-        return try ContactBook.load(roots: [URL(fileURLWithPath: dir, isDirectory: true)])
-    }
-    return try ContactBook.load()
-}
-
-/// Contacts are best-effort for search/chats: access can be denied while
-/// messages stay readable, so fall back to an empty book with one warning.
-func loadContactsBestEffort(contactsDir: String?) -> (book: ContactBook, warning: String?) {
-    do {
-        return (try loadContactsThrowing(contactsDir: contactsDir), nil)
-    } catch {
-        if isAccessDenied(error) {
-            return (.empty, "moki-imessage: warning: contacts unavailable (access denied — grant Full Disk Access, then quit and reopen Claude); showing handles instead of names.")
-        }
-        return (.empty, "moki-imessage: warning: contacts unavailable (\(describeError(error))); showing handles instead of names.")
-    }
-}
-
-func makeDatabase(dbPath: String?, contacts: ContactBook) throws -> ChatDatabase {
-    let url = dbPath.map { URL(fileURLWithPath: $0) } ?? ChatDatabase.defaultURL
-    return try ChatDatabase(url: url, contacts: contacts)
-}
-
-func handleDatabaseError(_ error: Error, dbPath: String?) -> Int32 {
-    if isAccessDenied(error) {
-        eprint(fullDiskAccessMessage())
+    case .accessDenied:
+        eprint(agentAccessDeniedMessage())
         return ExitCode.accessDenied
-    }
-    if let messagesError = error as? MessagesError, case .notFound(let path) = messagesError {
-        eprint("moki-imessage: chat.db not found: \(path)")
+    case .notFound:
         return ExitCode.error
     }
-    eprint("moki-imessage: cannot read chat.db: \(describeError(error))")
-    return ExitCode.error
 }
 
 // MARK: - Errors and output
-
-func isAccessDenied(_ error: Error) -> Bool {
-    guard let messagesError = error as? MessagesError else { return false }
-    if case .accessDenied = messagesError { return true }
-    return false
-}
-
-func describeError(_ error: Error) -> String {
-    if let messagesError = error as? MessagesError {
-        switch messagesError {
-        case .accessDenied(let path): return "access denied: \(path)"
-        case .notFound(let path): return "not found: \(path)"
-        case .sqlite(let code, let message): return "sqlite \(code): \(message)"
-        }
-    }
-    return String(describing: error)
-}
-
-func fullDiskAccessMessage() -> String {
-    """
-    moki-imessage: cannot read Messages data: macOS denied access (Full Disk Access missing).
-    One-time fix: System Settings → Privacy & Security → Full Disk Access → \
-    turn on Claude (add it with + if it's not listed), then quit and reopen Claude.
-    """
-}
 
 /// One stderr line when chat.db could only be opened as an immutable snapshot:
 /// the newest messages Messages has not synced to disk may be missing.
