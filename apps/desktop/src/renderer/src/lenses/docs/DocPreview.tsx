@@ -2,6 +2,7 @@ import { createElement, useCallback, useEffect, useRef, useState } from 'react'
 import { getBridge } from '../../rpc/bridge'
 import { ContextMenu, Icon, QuietState, Text, type ContextMenuItem } from '../../ui'
 import { WebPeek } from '../day/widgets/WebPeek'
+import { useGuestLifecycle } from '../day/widgets/useGuestLifecycle'
 import { useSandboxedWebview, useWebviewContextMenu, useWebviewPopup } from '../day/widgets/useWebviewGuest'
 import { hostOf, isSecureUrl, originOf, WEBVIEW_GUEST_ATTRS } from '../day/widgets/webviewShared'
 import { activatePoolEntry, GUEST_POOL_CAP } from './guestPool'
@@ -94,11 +95,16 @@ function PooledGuest({
   register(origin: string, handle: GuestHandle | null): void
 }): React.JSX.Element {
   const origin = entry.origin
-  const { setView, go, isOwnGuest, routeInPage } = useSandboxedWebview({
+  const { setView, go, isOwnGuest, getGuestId, routeInPage } = useSandboxedWebview({
     onNavigate: (url) => onEvent(origin, 'navigate', url),
     onReady: () => onEvent(origin, 'ready'),
     onInPage: (url) => onEvent(origin, 'inpage', url)
   })
+  /* Pooled visibility: the active origin's guest reports visible, every
+   * other attached guest reports hidden — so main freezes hidden
+   * standard-tier guests and keeps live-tier ones running. Readiness is
+   * the entry's own gate (born unready, lifted on dom-ready). */
+  useGuestLifecycle({ getGuestId, visible, url: entry.liveUrl, ready: entry.ready })
   useEffect(() => {
     register(origin, { go, routeInPage, isOwnGuest })
     return () => {

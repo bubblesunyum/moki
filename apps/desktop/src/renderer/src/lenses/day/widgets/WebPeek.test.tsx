@@ -175,6 +175,19 @@ describe('WebPeek', () => {
     emit(screen.getByTestId('web-peek-frame'), 'did-navigate', 'javascript:alert(1)')
     expect(screen.getByRole('dialog', { name: 'Preview of auth.example.com' })).toBeDefined()
   })
+
+  it('reports visible=true with tier once the guest is ready', () => {
+    const guestState = vi.fn().mockResolvedValue(undefined)
+    ;(window as unknown as { moki: unknown }).moki = { guestState, on: () => () => {} }
+    render(<WebPeek url="https://example.com/a" onClose={() => {}} onExpand={() => {}} />)
+    const frame = screen.getByTestId('web-peek-frame') as HTMLElement & {
+      getWebContentsId?: () => number
+    }
+    frame.getWebContentsId = () => 9
+    expect(guestState).not.toHaveBeenCalled()
+    fireEvent(frame, new Event('dom-ready'))
+    expect(guestState).toHaveBeenCalledWith({ guestId: 9, visible: true, tier: 'standard' })
+  })
 })
 
 describe('WebViewWidget peek', () => {

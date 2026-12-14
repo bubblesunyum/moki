@@ -22,6 +22,11 @@ app is.
   `0700` directory, so only your user can connect; there is no network port.
   launchd starts the agent on demand the first time the CLI connects, and the
   agent exits after 30 s idle.
+- While it runs (up to 30 s idle) the agent keeps `chat.db` and the parsed
+  contacts open, so follow-up requests skip the reopen and the contact reload.
+  New messages show up without a reopen. It reloads contacts when any
+  `AddressBook-v22.abcddb` (or its `-wal`) changes, and reopens `chat.db` if
+  the file is replaced or a query fails.
 - The agent only answers a client running as the same user whose binary
   satisfies the code-signing requirement baked into the agent at install
   time (expected identifier `com.moki.imessage`, installed and signed at
@@ -98,6 +103,35 @@ with the Full Disk Access fix above. `doctor` never prints message text.
 
 Exit codes: 0 ok · 1 failed (or no contact match) · 2 Full Disk Access needed
 · 3 agent not installed · 4 client rejected · 64 bad usage.
+
+## Profiling
+
+`moki-imessage profile` takes the same options as `search` (plus `--plans`) and
+runs the same search, but prints only where the time went: total time, result
+and decoded-row counts, per-phase timings (slowest first), the ten slowest
+query arms (`--plans` adds each one's query plan), and schema facts (approximate
+table sizes, indexes, journal mode, page size, db and WAL size). `--json` prints
+`{"roundTripMilliseconds": …, "profile": {…}}`. It shows no message text, names
+or handles; arm labels carry chat ROWIDs only.
+
+Over the socket the first line is
+`round trip 1,512 ms · agent 679 ms · transport+startup 833 ms`: the CLI's wall
+time around the request, the agent's own total, and the difference (connect,
+signing check, launchd starting the agent, JSON both ways). Direct mode prints
+no such line (there is no transport); its JSON still reports the wall time of
+the in-process call.
+
+Resource phases show whether the agent's warm state was used:
+
+- `agent.startup`: agent process start to its first connection being ready;
+  nonzero only on the request that found the agent freshly launched, 0 after.
+  It sits outside the total and its share is not shown. Absent in direct mode.
+- counters `cache.hit` and `cache.miss`: how many of the two resources
+  (contacts, database) were served warm. All misses is a cold agent; all hits
+  a fully warm one. Counters print in their own block after the phases.
+- `contacts.load` and `database.open`: the time to validate or load them
+  (about 0 ms when warm), with count 0 when served from cache; otherwise the
+  contacts parsed and 1 connection opened.
 
 ## Direct `--db` mode (fixtures and development)
 

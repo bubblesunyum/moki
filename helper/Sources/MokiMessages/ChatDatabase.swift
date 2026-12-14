@@ -15,7 +15,8 @@ public final class ChatDatabase {
     /// keywords do not cost a query per handful of rows.
     static let minimumArmPage = 16
 
-    private let db: SQLite
+    let db: SQLite
+    let url: URL
     private let contacts: ContactBook
     public private(set) var openedImmutable: Bool = false
 
@@ -23,7 +24,7 @@ public final class ChatDatabase {
     let sql: MessageSQL
     private let hasAttachmentJoin: Bool
     /// Some rows store message.date in seconds (pre-2017 history).
-    private let hasSecondsScaleDates: Bool
+    let hasSecondsScaleDates: Bool
 
     #if DEBUG
     /// Message rows fetched by every arm so far; tests use it to prove
@@ -34,6 +35,7 @@ public final class ChatDatabase {
     public init(url: URL = ChatDatabase.defaultURL, contacts: ContactBook = .empty) throws {
         let connection = try SQLite(path: url.path)
         self.db = connection
+        self.url = url
         self.contacts = contacts
         self.openedImmutable = connection.openedImmutable
         let columns = try Self.columnNames("message", connection)
@@ -41,7 +43,12 @@ public final class ChatDatabase {
             hasAssociatedType: columns.contains("associated_message_type"),
             hasCacheAttachments: columns.contains("cache_has_attachments"),
             hasJoinMessageDate: try Self.columnNames("chat_message_join", connection)
-                .contains("message_date"))
+                .contains("message_date"),
+            hasJoinMessageIDIndex: try !connection.query("""
+                SELECT 1 FROM pragma_index_list('chat_message_join') AS list,
+                              pragma_index_info(list.name) AS info
+                WHERE info.seqno = 0 AND info.name = 'message_id' LIMIT 1
+                """).isEmpty)
         self.hasAttachmentJoin = try connection.tableExists("message_attachment_join")
         self.hasSecondsScaleDates = try !connection.query(
             "SELECT 1 FROM message WHERE date > 0 AND date < ? LIMIT 1",
@@ -51,38 +58,48 @@ public final class ChatDatabase {
     // MARK: - Search
 
     public func search(_ query: MessageQuery) throws -> [MessageRecord] {
+        try search(query, profiler: nil)
+    }
+
+    /// `search`, timing each phase into `profiler` when one is given.
+    /// "plan" is inclusive of "person.resolve", "chats.containing",
+    /// "person.chats" and "chats.filter", which it calls.
+    func search(_ query: MessageQuery, profiler: SearchProfiler?) throws -> [MessageRecord] {
         let limit = max(0, query.limit)
         guard limit > 0 else { return [] }
-        let handleMap = try loadHandles()
-        let arms = try plan(query, handleMap: handleMap)
+        let handleMap = try profiler.measure("handles.load") { try loadHandles() }
+        profiler?.add("handles.load", milliseconds: 0, count: handleMap.count)
+        let arms = try profiler.measure("plan") { try plan(query, handleMap: handleMap, profiler: profiler) }
         let trimmedKeyword = query.keyword?.trimmingCharacters(in: .whitespacesAndNewlines)
         let keyword = trimmedKeyword?.isEmpty == false ? trimmedKeyword : nil
 
-        let matched = try collect(query, arms: arms, keyword: keyword, limit: limit)
+        let matched = try collect(query, arms: arms, keyword: keyword, limit: limit, profiler: profiler)
         guard !matched.isEmpty else { return [] }
 
         let ids = matched.map(\.raw.id)
-        let chatByMessage = try messageChats(for: ids)
-        let chats = try loadChats(ids: Array(Set(chatByMessage.values)), handleMap: handleMap)
-        let attachmentCounts = try attachmentCounts(for: ids)
+        let (chatByMessage, chats) = try profiler.measure("records.chats") {
+            let chatByMessage = try messageChats(for: ids)
+            return (chatByMessage, try loadChats(ids: Array(Set(chatByMessage.values)), handleMap: handleMap))
+        }
+        let attachmentCounts = try profiler.measure("records.attachments") { try attachmentCounts(for: ids) }
 
-        return matched.map { entry in
-            buildRecord(raw: entry.raw, text: entry.text, handleMap: handleMap,
-                        chatByMessage: chatByMessage, chats: chats,
-                        attachmentCounts: attachmentCounts)
+        return profiler.measure("records.build", count: matched.count) {
+            matched.map { entry in
+                buildRecord(raw: entry.raw, text: entry.text, handleMap: handleMap,
+                            chatByMessage: chatByMessage, chats: chats,
+                            attachmentCounts: attachmentCounts)
+            }
         }
     }
 
-    /// The arms `search` reads, in the order it reads them: one per chat in
-    /// scope (or one over the whole message table) for each date scale the
-    /// database holds, nanoseconds before seconds. Empty when the person or
-    /// chat filter matches nothing.
-    func plan(_ query: MessageQuery, handleMap: [Int64: String]) throws -> [MessageArm] {
-        let sources: [ChatSource?]
-        switch try scope(for: query, handleMap: handleMap) {
-        case .everything: sources = [nil]
-        case .chats(let chats): sources = chats
-        }
+    /// The arms `search` reads, in the order it reads them: one per source
+    /// in scope (see `sources(for:handleMap:profiler:)`) for each date
+    /// scale the database holds, nanoseconds before seconds. Empty when the
+    /// person or chat filter matches nothing.
+    func plan(
+        _ query: MessageQuery, handleMap: [Int64: String], profiler: SearchProfiler? = nil
+    ) throws -> [MessageArm] {
+        let sources = try sources(for: query, handleMap: handleMap, profiler: profiler)
         let scales: [DateScale] = hasSecondsScaleDates ? [.nanoseconds, .seconds] : [.both]
         return scales.flatMap { scale in sources.map { MessageArm(source: $0, scale: scale) } }
     }
@@ -164,49 +181,77 @@ public final class ChatDatabase {
         var isGroup: Bool
     }
 
-    /// What the person and chat filters narrow the search to.
-    private enum Scope {
-        case everything
-        /// Empty when the filters match nothing.
-        case chats([ChatSource])
+    /// The person's chats, and how their group chats are read.
+    private struct PersonScope {
+        /// Every chat the person is in, by chat id. Without
+        /// `includeGroups`, a group chat reads only the person's own
+        /// messages (`senders`).
+        var chats: [ChatSource]
+        /// Handles whose own messages stand in for the group chats: one
+        /// arm per handle on message_idx_handle instead of one arm per
+        /// group walking the whole group. Empty with `includeGroups` or
+        /// when the person is in no group.
+        var senders: [Int64]
+
+        /// One-to-one chats per chat (so my side of them comes too), then
+        /// the person's own messages in their current group chats, per
+        /// handle. A message filed in both kinds comes twice; `collect`
+        /// dedupes by id.
+        var sources: [ArmSource] {
+            guard !senders.isEmpty else { return chats.map(ArmSource.chat) }
+            let groups = Set(chats.filter { $0.senders != nil }.map(\.chatID))
+            return chats.filter { $0.senders == nil }.map(ArmSource.chat)
+                + senders.map { .sender(handle: $0, chats: groups) }
+        }
     }
 
-    private func scope(for query: MessageQuery, handleMap: [Int64: String]) throws -> Scope {
-        switch (try personSources(query, handleMap: handleMap), try chatIDs(matching: query.chat)) {
+    /// What the person and chat filters narrow the search to: the whole
+    /// table with neither, else the arms that cover the matching messages.
+    /// With both, the person's chats are read per chat and kept only when
+    /// the chat filter names them.
+    private func sources(
+        for query: MessageQuery, handleMap: [Int64: String], profiler: SearchProfiler?
+    ) throws -> [ArmSource] {
+        switch (try personScope(query, handleMap: handleMap, profiler: profiler),
+                try chatIDs(matching: query.chat, profiler: profiler)) {
         case (nil, nil):
-            return .everything
-        case let (sources?, nil):
-            return .chats(sources)
+            return [.everything]
+        case let (person?, nil):
+            return person.sources
         case let (nil, ids?):
-            return .chats(ids.sorted().map { ChatSource(chatID: $0, senders: nil) })
-        case let (sources?, ids?):
-            return .chats(sources.filter { ids.contains($0.chatID) })
+            return ids.sorted().map { .chat(ChatSource(chatID: $0, senders: nil)) }
+        case let (person?, ids?):
+            return person.chats.filter { ids.contains($0.chatID) }.map(ArmSource.chat)
         }
     }
 
-    /// Chats the person filter reads, by chat id; nil without a person
-    /// filter. Without `includeGroups`, a group chat reads only the
-    /// person's own messages.
-    private func personSources(_ query: MessageQuery, handleMap: [Int64: String]) throws -> [ChatSource]? {
+    /// The chats the person filter reads; nil without a person filter.
+    private func personScope(
+        _ query: MessageQuery, handleMap: [Int64: String], profiler: SearchProfiler?
+    ) throws -> PersonScope? {
         guard let person = Self.nonEmpty(query.person) else { return nil }
-        let wanted = try resolveHandles(matching: person, handleMap: handleMap)
-        guard !wanted.isEmpty else { return [] }
-        let containing = try chatsContaining(handles: wanted).sorted()
-        if query.includeGroups {
-            return containing.map { ChatSource(chatID: $0, senders: nil) }
+        let wanted = try profiler.measure("person.resolve") {
+            try resolveHandles(matching: person, handleMap: handleMap)
         }
-        let chats = try loadChats(ids: containing, handleMap: handleMap)
-        return containing.map { ChatSource(chatID: $0, senders: chats[$0]?.isGroup == true ? wanted : nil) }
+        guard !wanted.isEmpty else { return PersonScope(chats: [], senders: []) }
+        let containing = try profiler.measure("chats.containing") { try chatsContaining(handles: wanted).sorted() }
+        if query.includeGroups {
+            return PersonScope(chats: containing.map { ChatSource(chatID: $0, senders: nil) }, senders: [])
+        }
+        let chats = try profiler.measure("person.chats") { try loadChats(ids: containing, handleMap: handleMap) }
+        let sources = containing.map { ChatSource(chatID: $0, senders: chats[$0]?.isGroup == true ? wanted : nil) }
+        let inGroups = sources.contains { $0.senders != nil }
+        return PersonScope(chats: sources, senders: inGroups ? wanted.sorted() : [])
     }
 
     /// Chats whose display name or identifier contains `chat`; nil without
     /// a chat filter.
-    private func chatIDs(matching chat: String?) throws -> Set<Int64>? {
+    private func chatIDs(matching chat: String?, profiler: SearchProfiler?) throws -> Set<Int64>? {
         guard let chat = Self.nonEmpty(chat) else { return nil }
         let pattern = Self.likePattern(chat)
-        return Set(try db.query(
+        return try profiler.measure("chats.filter") { Set(try db.query(
             "SELECT ROWID FROM chat WHERE display_name LIKE ? ESCAPE '\\' OR chat_identifier LIKE ? ESCAPE '\\'",
-            parameters: [.text(pattern), .text(pattern)]).compactMap { $0.integer(at: 0) })
+            parameters: [.text(pattern), .text(pattern)]).compactMap { $0.integer(at: 0) }) }
     }
 
     private static func nonEmpty(_ string: String?) -> String? {
@@ -235,9 +280,10 @@ public final class ChatDatabase {
     /// merged on (date, id); the next scale is read only once every arm of
     /// the one before is exhausted, since all its rows sort below.
     private func collect(
-        _ query: MessageQuery, arms: [MessageArm], keyword: String?, limit: Int
+        _ query: MessageQuery, arms: [MessageArm], keyword: String?, limit: Int, profiler: SearchProfiler?
     ) throws -> [(raw: RawMessage, text: String)] {
         let maxPageSize = keyword == nil ? limit : Self.keywordPageSize
+        let matcher = keyword.map(KeywordMatcher.init)
         var matched: [(raw: RawMessage, text: String)] = []
         // A message filed in two of the chats arrives once per chat.
         var seen = Set<Int64>()
@@ -248,14 +294,10 @@ public final class ChatDatabase {
             // drains, so a merge over many chats reads about one page up front.
             let firstPage = max(min(limit, Self.minimumArmPage), min(limit, maxPageSize) / stage.count)
             var readers = stage.map { ArmReader(arm: $0, pageSize: firstPage, maxPageSize: maxPageSize) }
-            while matched.count < limit, let raw = try popNewest(&readers, query: query) {
+            while matched.count < limit, let raw = try popNewest(&readers, query: query, profiler: profiler) {
                 guard seen.insert(raw.id).inserted else { continue }
-                let text = Self.decodedText(raw)
-                if let keyword,
-                   text.range(of: keyword, options: [.caseInsensitive, .diacriticInsensitive]) == nil
-                {
-                    continue
-                }
+                guard case .text(let text) = text(of: raw, matching: matcher, profiler: profiler) else { continue }
+                if let matcher, !profiler.measure("keyword.match", count: 1, { matcher.matches(text) }) { continue }
                 matched.append((raw, text))
             }
         }
@@ -263,10 +305,12 @@ public final class ChatDatabase {
     }
 
     /// Takes the newest head across the readers, paging any drained one.
-    private func popNewest(_ readers: inout [ArmReader], query: MessageQuery) throws -> RawMessage? {
+    private func popNewest(
+        _ readers: inout [ArmReader], query: MessageQuery, profiler: SearchProfiler?
+    ) throws -> RawMessage? {
         var newest: Int?
         for index in readers.indices {
-            if readers[index].needsPage { try fetchPage(&readers[index], query: query) }
+            if readers[index].needsPage { try fetchPage(&readers[index], query: query, profiler: profiler) }
             guard let head = readers[index].head else { continue }
             if let current = newest, let best = readers[current].head, !head.isNewer(than: best) { continue }
             newest = index
@@ -276,9 +320,11 @@ public final class ChatDatabase {
         return readers[newest].head
     }
 
-    private func fetchPage(_ reader: inout ArmReader, query: MessageQuery) throws {
+    private func fetchPage(_ reader: inout ArmReader, query: MessageQuery, profiler: SearchProfiler?) throws {
         let statement = sql.statement(for: reader.arm, query: query, after: reader.cursor, limit: reader.pageSize)
-        let rows = try runMessages(statement)
+        let rows = try profiler.measureArm(Self.label(reader.arm), explain: { try explain(statement) }) {
+            try runMessages(statement)
+        }
         #if DEBUG
         rowsFetched += rows.count
         #endif
@@ -306,14 +352,58 @@ public final class ChatDatabase {
         }
     }
 
-    private static func decodedText(_ raw: RawMessage) -> String {
-        if let text = raw.text, !text.isEmpty { return text }
-        if let body = raw.body, !body.isEmpty,
-           let decoded = AttributedBody.text(from: body), !decoded.isEmpty
-        {
-            return decoded
+    /// "chat <ROWID> · <scale>", "handle <ROWID> · <scale>" or
+    /// "all · <scale>": ROWIDs only, never names or handles.
+    static func label(_ arm: MessageArm) -> String {
+        let source: String
+        switch arm.source {
+        case .everything: source = "all"
+        case .chat(let chat): source = "chat \(chat.chatID)"
+        case .sender(let handle, _): source = "handle \(handle)"
         }
-        return raw.text ?? ""
+        return source + " · \(arm.scale)"
+    }
+
+    /// EXPLAIN QUERY PLAN detail lines for one statement.
+    private func explain(_ statement: (sql: String, parameters: [SQLite.Value])) throws -> [String] {
+        try db.query("EXPLAIN QUERY PLAN " + statement.sql, parameters: statement.parameters)
+            .compactMap { $0.string(at: 3) }
+    }
+
+    /// A row's text, or proof that it cannot hold the keyword.
+    private enum RowText {
+        case text(String)
+        /// The keyword prefilter ruled the attributedBody out undecoded.
+        case cannotMatch
+    }
+
+    /// The text column, cleaned as `AttributedBody` cleans decoded text,
+    /// when that leaves any; else the decoded attributedBody; else "".
+    /// `.cannotMatch` when `matcher` shows, without decoding, that the
+    /// attributedBody cannot hold the keyword.
+    private func text(of raw: RawMessage, matching matcher: KeywordMatcher?, profiler: SearchProfiler?) -> RowText {
+        if let column = raw.text.map(Self.cleanedText), !column.isEmpty { return .text(column) }
+        guard let body = raw.body, !body.isEmpty else { return .text("") }
+        if let matcher, !profiler.measure("decode.prefilter", count: 1, { matcher.mayMatch(attributedBody: body) }) {
+            profiler.count("decode.skipped", 1)
+            return .cannotMatch
+        }
+        profiler.recordDecode(bytes: body.count)
+        return .text(profiler.measure("decode", count: 1) { AttributedBody.text(from: body) } ?? "")
+    }
+
+    /// The text column with attachment placeholders (U+FFFC) removed and
+    /// surrounding whitespace trimmed, exactly as `AttributedBody` cleans
+    /// what it decodes; untouched (and uncopied) when there is neither.
+    static func cleanedText(_ text: String) -> String {
+        var cleaned = text
+        if cleaned.utf8.contains(0xEF), cleaned.unicodeScalars.contains("\u{FFFC}") {
+            cleaned = cleaned.replacingOccurrences(of: "\u{FFFC}", with: "")
+        }
+        guard let first = cleaned.unicodeScalars.first, let last = cleaned.unicodeScalars.last else { return "" }
+        let space = CharacterSet.whitespacesAndNewlines
+        guard space.contains(first) || space.contains(last) else { return cleaned }
+        return cleaned.trimmingCharacters(in: space)
     }
 
     private func buildRecord(
@@ -560,11 +650,31 @@ enum DateScale: CaseIterable {
     case seconds
 }
 
-/// One index range `search` walks newest-first: a chat (or, with no
-/// source, the whole message table) on one date scale.
+/// What one arm reads.
+enum ArmSource: Equatable {
+    /// The whole message table, on message_idx_date.
+    case everything
+    /// One chat, on chat_message_join's (chat_id, message_date,
+    /// message_id) index.
+    case chat(ChatSource)
+    /// The messages one handle sent in `chats` (the person's current group
+    /// chats), on message_idx_handle (handle_id, date), each checked
+    /// against chat_message_join by message id. Messages in groups the
+    /// person left, and deleted messages, which keep their message row but
+    /// lose their chat_message_join row, are not read.
+    case sender(handle: Int64, chats: Set<Int64>)
+}
+
+/// One index range `search` walks newest-first: one source on one date
+/// scale.
 struct MessageArm: Equatable {
-    var source: ChatSource?
+    var source: ArmSource
     var scale: DateScale
+
+    var chatID: Int64? {
+        if case .chat(let chat) = source { return chat.chatID }
+        return nil
+    }
 }
 
 /// Keyset position: the last row an arm returned, in (date, id) DESC order.
@@ -581,6 +691,9 @@ struct MessageSQL {
     let hasCacheAttachments: Bool
     /// chat_message_join carries a copy of message.date (modern macOS).
     let hasJoinMessageDate: Bool
+    /// chat_message_join has an index led by message_id
+    /// (chat_message_join_idx_message_id_only in the real chat.db).
+    let hasJoinMessageIDIndex: Bool
 
     func statement(
         for arm: MessageArm, query: MessageQuery, after cursor: Cursor?, limit: Int
@@ -607,12 +720,27 @@ struct MessageSQL {
 
     /// FROM and WHERE for an arm's source, and the columns it orders by. A
     /// chat with the date copy walks chat_message_join's (chat_id,
-    /// message_date, message_id) index.
+    /// message_date, message_id) index; a sender walks (handle_id, date),
+    /// with a correlated chat_message_join lookup per row.
     private func source(
-        _ chat: ChatSource?, into params: inout [SQLite.Value]
+        _ source: ArmSource, into params: inout [SQLite.Value]
     ) -> (sql: String, date: String, id: String) {
-        guard let chat else {
-            return ("FROM message m LEFT JOIN handle h ON h.ROWID = m.handle_id WHERE 1 = 1", "m.date", "m.ROWID")
+        let messages = "FROM message m LEFT JOIN handle h ON h.ROWID = m.handle_id"
+        let chat: ChatSource
+        switch source {
+        case .everything:
+            return (messages + " WHERE 1 = 1", "m.date", "m.ROWID")
+        case .sender(let handle, let chats):
+            params.append(.integer(handle))
+            // Left to itself SQLite probes the (chat_id, message_id) key once
+            // per group per row; with the message_id index, the unary +
+            // makes it one seek per row, about 40x less for 185 groups.
+            let chatID = hasJoinMessageIDIndex ? "+j.chat_id" : "j.chat_id"
+            let filed = " AND EXISTS (SELECT 1 FROM chat_message_join j WHERE j.message_id = m.ROWID"
+                + " AND \(chatID) IN " + inPlaceholders(chats, into: &params) + ")"
+            return (messages + " WHERE m.handle_id = ?" + filed, "m.date", "m.ROWID")
+        case .chat(let only):
+            chat = only
         }
         var sql = "FROM chat_message_join cmj JOIN message m ON m.ROWID = cmj.message_id"
         sql += " LEFT JOIN handle h ON h.ROWID = m.handle_id WHERE cmj.chat_id = ?"

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { WebViewWidget } from './WebViewWidget'
 import {
@@ -183,5 +183,23 @@ describe('WebViewWidget', () => {
     fireEvent.change(screen.getByLabelText('Web address'), { target: { value: 'example.org/docs' } })
     fireEvent.submit(container.querySelector('.moki-day-webview-address')!)
     expect(screen.getByTestId('day-webview-frame').getAttribute('src')).toBe('https://example.org/docs')
+  })
+
+  it('reports visible=true with tier once the guest is ready', () => {
+    const guestState = vi.fn().mockResolvedValue(undefined)
+    ;(window as unknown as { moki: unknown }).moki = { guestState, on: () => () => {} }
+    try {
+      render(<WebViewWidget />)
+      const frame = screen.getByTestId('day-webview-frame') as HTMLElement & {
+        getWebContentsId?: () => number
+      }
+      frame.getWebContentsId = () => 7
+      /* Mounted but not yet painted: nothing reports. */
+      expect(guestState).not.toHaveBeenCalled()
+      fireEvent(frame, new Event('dom-ready'))
+      expect(guestState).toHaveBeenCalledWith({ guestId: 7, visible: true, tier: 'standard' })
+    } finally {
+      delete (window as unknown as { moki?: unknown }).moki
+    }
   })
 })

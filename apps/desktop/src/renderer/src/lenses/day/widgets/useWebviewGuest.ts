@@ -94,6 +94,7 @@ export function useSandboxedWebview(events: WebviewGuestEvents): {
   setView: (el: WebviewGuestElement | null) => void
   go: (where: 'back' | 'forward' | 'reload') => void
   isOwnGuest: (id: unknown) => boolean
+  getGuestId: () => number | undefined
   routeInPage: (url: string) => Promise<void>
   canGoBack: boolean
   canGoForward: boolean
@@ -195,6 +196,19 @@ export function useSandboxedWebview(events: WebviewGuestEvents): {
     }
   }, [])
 
+  /* The guest's own id for lifecycle reporting (useGuestLifecycle): the
+   * webContentsId exists only once the guest is attached, so callers read
+   * it lazily and treat unknown as not-yet-reportable. Never throws —
+   * jsdom and detached guests read as undefined. */
+  const getGuestId = useCallback((): number | undefined => {
+    try {
+      const id = viewRef.current?.getWebContentsId?.()
+      return typeof id === 'number' ? id : undefined
+    } catch {
+      return undefined
+    }
+  }, [])
+
   /* In-page route hop for warm app switching (the docs preview pane):
    * runs a history.pushState + popstate hop inside the live guest so the
    * site's running app routes itself without reloading. The URL rides
@@ -220,5 +234,5 @@ export function useSandboxedWebview(events: WebviewGuestEvents): {
     }
   }, [])
 
-  return { setView, go, isOwnGuest, routeInPage, canGoBack, canGoForward }
+  return { setView, go, isOwnGuest, getGuestId, routeInPage, canGoBack, canGoForward }
 }

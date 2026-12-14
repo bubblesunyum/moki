@@ -4,8 +4,9 @@ import SQLite3
 /// A tiny read-only wrapper over the system SQLite3 C API.
 ///
 /// Opens with `file:<path>?mode=ro` (falling back once to `immutable=1`),
-/// pins `PRAGMA query_only = 1`, and only runs prepared statements with
-/// bound parameters — user input is never interpolated into SQL.
+/// pins `PRAGMA query_only = 1`, sizes the page cache and memory map (see
+/// `cacheKiB`, `mmapBytes`), and only runs prepared statements with bound
+/// parameters — user input is never interpolated into SQL.
 /// One instance owns one connection; deliberately not `Sendable`.
 final class SQLite {
     enum Value: Sendable {
@@ -51,6 +52,15 @@ final class SQLite {
             return false
         }
     }
+
+    /// Page cache ceiling, in KiB (`PRAGMA cache_size` takes it negated).
+    /// A ceiling, not an allocation: small databases never reach it.
+    static let cacheKiB = 65_536
+    /// Read-only memory map of the main database file. SQLite only reads
+    /// through the map (writes always go through write()), and this
+    /// connection is mode=ro and query_only besides. WAL frames are still
+    /// read with read().
+    static let mmapBytes = 268_435_456
 
     let path: String
     private(set) var openedImmutable = false
@@ -171,6 +181,8 @@ final class SQLite {
         db = handle
         openedImmutable = immutable
         try runRaw("PRAGMA query_only = 1")
+        try runRaw("PRAGMA cache_size = -\(Self.cacheKiB)")
+        try runRaw("PRAGMA mmap_size = \(Self.mmapBytes)")
     }
 
     private func smoke() throws {

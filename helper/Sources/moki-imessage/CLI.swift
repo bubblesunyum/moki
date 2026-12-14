@@ -57,6 +57,7 @@ public enum Subcommand: Sendable, Equatable {
     case chats(limit: Int, json: Bool)
     case contacts(name: String)
     case doctor
+    case profile(SearchOptions, plans: Bool)
 }
 
 public struct ParsedCommand: Sendable, Equatable {
@@ -80,9 +81,9 @@ public enum ParseError: Error, Equatable {
     public var message: String {
         switch self {
         case .noCommand:
-            return "no command given (expected search, chats, contacts, or doctor)."
+            return "no command given (expected search, chats, contacts, doctor, or profile)."
         case .unknownCommand(let s):
-            return "unknown command \"\(s)\" (expected search, chats, contacts, or doctor)."
+            return "unknown command \"\(s)\" (expected search, chats, contacts, doctor, or profile)."
         case .unknownFlag(let s):
             return "unknown flag \"\(s)\"."
         case .missingValue(let s):
@@ -140,6 +141,15 @@ public func parseArguments(_ argv: [String], calendar: Calendar = .current) thro
     case "doctor":
         if let extra = args.first { throw ParseError.unexpectedArgument(extra) }
         return ParsedCommand(globals: globals, command: .doctor)
+    case "profile":
+        var plans = false
+        var searchArgs: [String] = []
+        for arg in args {
+            if arg == "--plans" { plans = true } else { searchArgs.append(arg) }
+        }
+        return ParsedCommand(
+            globals: globals,
+            command: .profile(try parseSearchOptions(searchArgs, calendar: calendar), plans: plans))
     default:
         throw ParseError.unknownCommand(name)
     }
@@ -293,6 +303,8 @@ public func agentRequest(for command: Subcommand) -> AgentRequest {
         return .contacts(name: name)
     case .doctor:
         return .status
+    case .profile(let options, _):
+        return .profile(messageQuery(from: options))
     }
 }
 
@@ -406,6 +418,136 @@ public func formatStatusLines(_ status: AgentStatus) -> [String] {
     ]
 }
 
+// MARK: - Profile formatting (pure; timings, counts and schema facts only)
+
+/// One formatter for the report: grouping on, digits set per call. Single
+/// threaded like the CLI itself.
+private nonisolated(unsafe) let fixedFormatter: NumberFormatter = {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .decimal
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.usesGroupingSeparator = true
+    return formatter
+}()
+
+private func fixed(_ value: Double, _ digits: Int = 0) -> String {
+    fixedFormatter.minimumFractionDigits = digits
+    fixedFormatter.maximumFractionDigits = digits
+    return fixedFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
+}
+
+private func megabytes(_ bytes: Int64) -> String { fixed(Double(bytes) / 1_048_576, 1) }
+
+private func padRight(_ s: String, _ width: Int) -> String {
+    s.count >= width ? s : s + String(repeating: " ", count: width - s.count)
+}
+
+private func padLeft(_ s: String, _ width: Int) -> String {
+    s.count >= width ? s : String(repeating: " ", count: width - s.count) + s
+}
+
+/// Rows of cells, first column left-aligned, the rest right-aligned.
+private func alignedRows(_ rows: [[String]], indent: String = "  ") -> [String] {
+    guard let columns = rows.first?.count else { return [] }
+    var widths = [Int](repeating: 0, count: columns)
+    for row in rows { for (i, cell) in row.enumerated() { widths[i] = max(widths[i], cell.count) } }
+    return rows.map { row in
+        indent + row.enumerated().map { i, cell in
+            i == 0 ? padRight(cell, widths[i]) : padLeft(cell, widths[i])
+        }.joined(separator: "  ")
+    }
+}
+
+/// `profile --json` output: the agent's profile plus the wall time the CLI
+/// measured around the request (socket round trip, or the in-process call in
+/// direct mode).
+public struct ProfileEnvelope: Encodable {
+    public var roundTripMilliseconds: Double
+    public var profile: SearchProfile
+    public init(roundTripMilliseconds: Double, profile: SearchProfile) {
+        self.roundTripMilliseconds = roundTripMilliseconds; self.profile = profile
+    }
+}
+
+/// First line of `profile` over the socket: the CLI's wall time around the
+/// request, the agent's own total, and the remainder (connect, signing
+/// check, launchd starting the agent, JSON both ways).
+public func formatRoundTripLine(roundTripMilliseconds: Double, agentMilliseconds: Double) -> String {
+    let transport = max(0, roundTripMilliseconds - agentMilliseconds)
+    return "round trip \(fixed(roundTripMilliseconds)) ms · agent \(fixed(agentMilliseconds)) ms"
+        + " · transport+startup \(fixed(transport)) ms"
+}
+
+/// Plain-text profile report. Never prints message text, names or handles;
+/// arm labels carry chat ROWIDs only.
+public func formatProfileLines(_ profile: SearchProfile, plans: Bool, maxArms: Int = 10) -> [String] {
+    let results = "\(profile.resultCount) \(profile.resultCount == 1 ? "result" : "results")"
+    let summary = "total \(fixed(profile.totalMilliseconds)) ms · \(results) · "
+        + "\(fixed(Double(profile.rowsDecoded))) rows decoded "
+        + "(\(megabytes(Int64(profile.attributedBodyBytes))) MB attributedBody)"
+    return [summary]
+        + phaseLines(profile)
+        + counterLines(profile)
+        + armLines(profile, plans: plans, maxArms: maxArms)
+        + schemaLines(profile.schema)
+}
+
+private func phaseLines(_ profile: SearchProfile) -> [String] {
+    // agent.startup happened before the request: outside the total, no share.
+    let total = profile.totalMilliseconds
+    let phases = profile.phases.sorted { $0.milliseconds > $1.milliseconds }
+    return ["phases (slowest first): name, ms, share %, count"]
+        + alignedRows(phases.map { phase in
+            let share = total > 0 && phase.name != PhaseTiming.agentStartup
+                ? fixed(phase.milliseconds / total * 100) : "-"
+            return [
+                phase.name, fixed(phase.milliseconds), share,
+                phase.count.map { fixed(Double($0)) } ?? "-",
+            ]
+        })
+}
+
+private func counterLines(_ profile: SearchProfile) -> [String] {
+    guard !profile.counters.isEmpty else { return [] }
+    let counters = profile.counters.sorted { $0.key < $1.key }
+    return ["counters: name, count"]
+        + alignedRows(counters.map { [$0.key, fixed(Double($0.value))] })
+}
+
+private func armLines(_ profile: SearchProfile, plans: Bool, maxArms: Int) -> [String] {
+    let arms = profile.arms.sorted { $0.milliseconds > $1.milliseconds }
+    let shown = Array(arms.prefix(maxArms))
+    let rest = arms.dropFirst(maxArms)
+    var lines = ["arms: top \(maxArms) by ms: label, queries, rows, ms"]
+    let rows = alignedRows(shown.map {
+        [$0.label, fixed(Double($0.queries)), fixed(Double($0.rowsFetched)), fixed($0.milliseconds)]
+    })
+    for (arm, row) in zip(shown, rows) {
+        lines.append(row)
+        if plans { for detail in arm.plan { lines.append("      \(detail)") } }
+    }
+    if !rest.isEmpty {
+        let restMs = rest.reduce(0) { $0 + $1.milliseconds }
+        lines.append("  +\(rest.count) more arms (\(fixed(restMs)) ms)")
+    }
+    return lines
+}
+
+private func schemaLines(_ schema: SchemaReport) -> [String] {
+    var lines = ["schema:"]
+    let tables = schema.approximateRows.keys.sorted()
+    lines.append("  approx rows: " + (tables.isEmpty ? "-"
+        : tables.map { "\($0) \(fixed(Double(schema.approximateRows[$0] ?? 0)))" }.joined(separator: ", ")))
+    let indexes = schema.indexes.map { "\($0.table).\($0.name)(\($0.columns.joined(separator: ", ")))" }
+    lines.append(indexes.isEmpty ? "  indexes: none" : "  indexes:")
+    for index in indexes { lines.append("    \(index)") }
+    lines.append("  join message_date: \(schema.hasJoinMessageDate ? "yes" : "no")")
+    lines.append("  seconds-scale rows: \(schema.hasSecondsScaleRows ? "yes" : "no")")
+    lines.append("  journal mode: \(schema.journalMode) · page size: \(schema.pageSize)")
+    lines.append("  db \(megabytes(schema.databaseBytes)) MB · WAL \(megabytes(schema.walBytes)) MB")
+    return lines
+}
+
 public let usageText: String = """
     Usage: moki-imessage [--db PATH] [--contacts-dir PATH] [--socket PATH] <command> [options]
 
@@ -426,6 +568,12 @@ public let usageText: String = """
         Contact names and handles matching NAME, one per line.
       doctor
         Check the agent, chat.db readability, contacts, and the immutable fallback.
+      profile [search options] [--plans]
+        Run a search and print only timings, counts and schema facts (phases,
+        slowest arms, indexes, journal mode, file sizes) — never message text,
+        names or handles. Over the socket the first line compares the CLI's
+        round trip with the agent's own time. --plans adds each shown arm's
+        query plan; --json prints {"roundTripMilliseconds", "profile"}.
 
     Global options:
       --db PATH            Answer in-process from PATH as chat.db (fixtures

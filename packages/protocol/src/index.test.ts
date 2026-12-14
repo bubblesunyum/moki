@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   PROTOCOL_VERSION,
   WEBSITES_PARTITION,
+  guestTierFor,
   isCraftDeepLink,
   isExternalHttpUrl,
   isOpenExternalAllowedUrl,
+  LIVE_GUEST_ORIGINS,
   type DocItem,
   type DocsListRecentsParams,
   type DocsListRecentsResult,
@@ -244,5 +246,33 @@ describe('protocol', () => {
       data: { code: 'rate_limited' }
     }
     expect(err.data?.code).toBe('rate_limited')
+  })
+
+  it('pins the live-guest origins that stay running while hidden', () => {
+    // Short on purpose: only mail, chat and calendar keep arriving hidden.
+    expect([...LIVE_GUEST_ORIGINS].sort()).toEqual(
+      [
+        'https://mail.google.com',
+        'https://calendar.google.com',
+        'https://app.slack.com',
+        'https://messages.google.com',
+        'https://web.whatsapp.com',
+        'https://discord.com'
+      ].sort()
+    )
+  })
+
+  it('tiers live origins live and everything else standard', () => {
+    expect(guestTierFor('https://mail.google.com/mail/u/0/#inbox')).toBe('live')
+    expect(guestTierFor('https://calendar.google.com/calendar/u/0/r')).toBe('live')
+    expect(guestTierFor('https://app.slack.com/client/T123/C456')).toBe('live')
+    expect(guestTierFor('https://messages.google.com/web/conversations')).toBe('live')
+    expect(guestTierFor('https://web.whatsapp.com/')).toBe('live')
+    expect(guestTierFor('https://discord.com/channels/@me')).toBe('live')
+    // A subdomain suffix is a different origin, not a live one.
+    expect(guestTierFor('https://mail.google.com.evil.com/')).toBe('standard')
+    expect(guestTierFor('https://example.com/docs')).toBe('standard')
+    expect(guestTierFor('not a url')).toBe('standard')
+    expect(guestTierFor('')).toBe('standard')
   })
 })

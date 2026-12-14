@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { captureSelectionFromEnv, captureSelectionQuery, captureWhenSettled, runVisibility, withCaptureSelection } from './dev/capture'
 import { HelperProcess, resolveHelperBinary, setupHelperIpc } from './helper/index'
 import { setupDayIpc } from './day/index'
+import { setupGuestLifecycle } from './guestLifecycle'
 import { setupWebviewPopups } from './webPopups'
 import { installWebSession } from './web-session'
 import { setupZenCookieImport } from './zenCookies'
@@ -97,6 +98,7 @@ if (!app.requestSingleInstanceLock()) {
     setupHelperIpc(ipcMain, shell, helper, () => BrowserWindow.getAllWindows())
     setupDayIpc(ipcMain, shell, () => BrowserWindow.getAllWindows())
     setupWebviewPopups()
+    setupGuestLifecycle()
     // One shared websites session for Day tile, Peek, Docs preview, future tabs.
     // Installed unconditionally: only the lock holder reaches here.
     installWebSession({

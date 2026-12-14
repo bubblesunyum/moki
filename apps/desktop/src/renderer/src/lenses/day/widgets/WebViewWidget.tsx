@@ -3,6 +3,7 @@ import { getBridge } from '../../../rpc/bridge'
 import { IconButton, Text } from '../../../ui'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { WebPeek } from './WebPeek'
+import { useGuestLifecycle } from './useGuestLifecycle'
 import { useSandboxedWebview, useWebviewContextMenu, useWebviewPopup } from './useWebviewGuest'
 import {
   normalizeAddress,
@@ -41,7 +42,7 @@ export function initialPeekUrl(): string | null {
  * every redirect or param change and reload the page out from under
  * itself (stuck skeletons); did-navigate updates the draft and the
  * persisted home so a restart resumes position, without touching src. */
-export function WebViewWidget(): React.JSX.Element {
+export function WebViewWidget({ visible = true }: { visible?: boolean }): React.JSX.Element {
   const [home, setHome] = usePersistentState<string>(
     WEBVIEW_STORAGE_KEY,
     validateWebviewHome,
@@ -52,6 +53,9 @@ export function WebViewWidget(): React.JSX.Element {
   const [rejected, setRejected] = useState(false)
   const [toolbarVisible, setToolbarVisible] = useState(false)
   const [peek, setPeek] = useState<string | null>(initialPeekUrl)
+  /* First-paint gate for lifecycle reporting: a fresh mount — or a new
+   * committed load — stays unreported until its dom-ready. */
+  const [guestReady, setGuestReady] = useState(false)
 
   /* User-intended navigations commit all three: the loaded guest, the
    * persisted home, and the draft. Guest navigations deliberately skip
@@ -61,15 +65,20 @@ export function WebViewWidget(): React.JSX.Element {
       setCommitted(url)
       setHome(url)
       setDraft(url)
+      setGuestReady(false)
     },
     [setHome]
   )
-  const { setView, go, isOwnGuest } = useSandboxedWebview({
+  const { setView, go, isOwnGuest, getGuestId } = useSandboxedWebview({
     onNavigate: (url) => {
       setHome(url)
       setDraft(url)
-    }
+    },
+    onReady: () => setGuestReady(true)
   })
+  /* Visible while mounted (the tile is on screen when mounted) — the
+   * `visible` prop is the future sidebar-tab seam, one prop away. */
+  useGuestLifecycle({ getGuestId, visible, url: home, ready: guestReady })
 
   /* Popup route: main denied the native window and forwarded the URL;
    * the hook re-validates before anything loads. */

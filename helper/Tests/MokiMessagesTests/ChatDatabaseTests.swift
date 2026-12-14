@@ -58,6 +58,32 @@ final class ChatDatabaseTests: XCTestCase {
         XCTAssertEqual(results.map(\.id), [5, 4, 3, 2, 1])
     }
 
+    /// Sam's own message in a group he has left (no chat_handle_join row),
+    /// and his deleted message (the message row stays, its
+    /// chat_message_join row is gone), are not his messages any more.
+    func testPersonSkipsGroupsLeftAndDeletedMessages() throws {
+        let writer = try Fixtures.openWritable(at: chat.dbURL)
+        defer { _ = sqlite3_close(writer) }
+        try Fixtures.exec(writer, "INSERT INTO chat VALUES (3, 'chat-left', 'Old Crew', 43)")
+        try Fixtures.exec(writer, "INSERT INTO chat_handle_join VALUES (3, 2)")
+        for (id, offset) in [(7, 500.0), (8, 600.0)] as [(Int64, Double)] {
+            try Fixtures.run(writer, """
+                INSERT INTO message (ROWID, guid, text, handle_id, date, is_from_me, service,
+                                     associated_message_type, cache_has_attachments)
+                VALUES (?, ?, 'gone', 1, ?, 0, 'iMessage', 0, 0)
+                """, [.integer(id), .text("x\(id)"), .integer(Fixtures.appleNS(offset: offset))])
+        }
+        try Fixtures.run(writer, "INSERT INTO chat_message_join VALUES (3, 7, ?)", [.integer(Fixtures.appleNS(offset: 500))])
+
+        for reader in [db!, try ChatDatabase(url: chat.dbURL, contacts: contacts)] {
+            XCTAssertEqual(try reader.search(MessageQuery(person: "Sam Rivera")).map(\.id), [4, 3, 2, 1])
+            XCTAssertEqual(try reader.search(MessageQuery(person: "+14155551234", keyword: "gone")), [])
+            // With groups, only the chats he is still in are read: unchanged.
+            XCTAssertEqual(try reader.search(MessageQuery(person: "Sam Rivera", includeGroups: true)).map(\.id),
+                           [5, 4, 3, 2, 1])
+        }
+    }
+
     func testPersonWithNoMatchReturnsEmpty() throws {
         XCTAssertEqual(try db.search(MessageQuery(person: "Nobody Here")).count, 0)
     }
@@ -113,6 +139,51 @@ final class ChatDatabaseTests: XCTestCase {
             try connection._execForTesting("INSERT INTO message (guid) VALUES ('nope')"))
         // The read path still works on the same connection style.
         XCTAssertEqual(try db.search(MessageQuery(limit: 1)).count, 1)
+    }
+
+    func testTunedConnectionStillRefusesWrites() throws {
+        let before = try Data(contentsOf: chat.dbURL)
+        let connection = try SQLite(path: chat.dbURL.path)
+        XCTAssertEqual(try connection.query("PRAGMA query_only").first?.integer(at: 0), 1)
+        XCTAssertEqual(try connection.query("PRAGMA cache_size").first?.integer(at: 0), -Int64(SQLite.cacheKiB))
+        XCTAssertEqual(try connection.query("PRAGMA mmap_size").first?.integer(at: 0), Int64(SQLite.mmapBytes))
+        for write in [
+            "INSERT INTO message (guid) VALUES ('nope')",
+            "UPDATE message SET text = 'changed'",
+            "DELETE FROM message",
+            "CREATE TABLE scratch (x)",
+            "PRAGMA user_version = 7",
+            "PRAGMA query_only = 0; INSERT INTO message (guid) VALUES ('nope')",
+        ] {
+            XCTAssertThrowsError(try connection._execForTesting(write), write)
+        }
+        // Reads go through the map and the cache; the file is untouched.
+        XCTAssertEqual(try connection.query("SELECT COUNT(*) FROM message").first?.integer(at: 0), 6)
+        XCTAssertEqual(try connection.query("PRAGMA user_version").first?.integer(at: 0), 0)
+        XCTAssertEqual(try Data(contentsOf: chat.dbURL), before)
+    }
+
+    func testTextColumnDropsAttachmentPlaceholdersAndTrims() throws {
+        let writer = try Fixtures.openWritable(at: chat.dbURL)
+        for (id, text) in [(7, "\u{FFFC}"), (8, "  look \u{FFFC}\n"), (9, "\u{FFFC}\u{FFFC}hi\u{FFFC}")] as [(Int64, String)] {
+            try Fixtures.run(writer, """
+                INSERT INTO message (ROWID, guid, text, handle_id, date, is_from_me, service,
+                                     associated_message_type, cache_has_attachments)
+                VALUES (?, ?, ?, 1, ?, 0, 'iMessage', 0, 1)
+                """, [.integer(id), .text("p\(id)"), .text(text), .integer(Fixtures.appleNS(offset: 1_000 + Double(id)))])
+            try Fixtures.run(writer, "INSERT INTO chat_message_join VALUES (1, ?, ?)",
+                             [.integer(id), .integer(Fixtures.appleNS(offset: 1_000 + Double(id)))])
+            try Fixtures.run(writer, "INSERT INTO message_attachment_join VALUES (?, ?)", [.integer(id), .integer(id)])
+        }
+        _ = sqlite3_close(writer)
+        let fresh = try ChatDatabase(url: chat.dbURL, contacts: contacts)
+        let results = try fresh.search(MessageQuery(limit: 3))
+        XCTAssertEqual(results.map(\.id), [9, 8, 7])
+        XCTAssertEqual(results.map(\.text), ["hi", "look", ""])
+        XCTAssertEqual(results.map(\.attachmentCount), [1, 1, 1])
+        // The placeholder never joins a keyword match.
+        XCTAssertEqual(try fresh.search(MessageQuery(keyword: "\u{FFFC}")).map(\.id), [])
+        XCTAssertEqual(try fresh.search(MessageQuery(keyword: "LOOK")).map(\.id), [8, 3])
     }
 
     func testPersonNameDoesNotMatchHandleSubstring() throws {

@@ -202,3 +202,83 @@ describe('DocPreview guest pool', () => {
     expect(screen.getByTestId('docs-preview-loading')).toBeDefined()
   })
 })
+
+/* Lifecycle reporting (mok-bgc): pooled guests tell main their
+ * visibility + tier once painted, so hidden standard guests can freeze. */
+describe('DocPreview guest lifecycle', () => {
+  function setGuestState(): ReturnType<typeof vi.fn> {
+    const guestState = vi.fn().mockResolvedValue(undefined)
+    ;(window as unknown as { moki: unknown }).moki = { guestState, on: () => () => {} }
+    return guestState
+  }
+
+  function pinId(el: Element, id: number): void {
+    ;(el as unknown as Record<string, unknown>).getWebContentsId = () => id
+  }
+
+  it('the active guest reports visible=true after dom-ready', () => {
+    const guestState = setGuestState()
+    render(<DocPreview doc={DOC_FIXTURES.drive[1]} />)
+    const frame = screen.getByTestId('docs-preview-frame')
+    pinId(frame, 11)
+    /* Mounted but not yet painted: nothing reports. */
+    expect(guestState).not.toHaveBeenCalled()
+    fireEvent(frame, new CustomEvent('dom-ready'))
+    expect(guestState).toHaveBeenCalledWith({ guestId: 11, visible: true, tier: 'standard' })
+  })
+
+  it('a superseded guest reports visible=false and the new active reports true', () => {
+    const guestState = setGuestState()
+    const { rerender } = render(<DocPreview doc={DOC_FIXTURES.drive[1]} />)
+    const driveFrame = screen.getByTestId('docs-preview-frame')
+    pinId(driveFrame, 11)
+    fireEvent(driveFrame, new CustomEvent('dom-ready'))
+    expect(guestState).toHaveBeenCalledWith({ guestId: 11, visible: true, tier: 'standard' })
+
+    rerender(<DocPreview doc={DOC_FIXTURES.notion[2]} />)
+    /* The old guest flips to hidden on the switch — before the new
+     * guest has even painted. */
+    expect(guestState).toHaveBeenCalledWith({ guestId: 11, visible: false, tier: 'standard' })
+    const notionFrame = screen.getByTestId('docs-preview-frame')
+    expect(notionFrame).not.toBe(driveFrame)
+    pinId(notionFrame, 42)
+    expect(guestState).not.toHaveBeenCalledWith({ guestId: 42, visible: true, tier: 'standard' })
+    fireEvent(notionFrame, new CustomEvent('dom-ready'))
+    expect(guestState).toHaveBeenCalledWith({ guestId: 42, visible: true, tier: 'standard' })
+  })
+
+  it('reports the live tier for notification origins', () => {
+    const guestState = setGuestState()
+    const liveDoc: DocItem = {
+      ...DOC_FIXTURES.drive[0],
+      id: 'live-doc',
+      title: 'Live mail',
+      openUrl: 'https://mail.google.com/mail/u/0/#inbox/abc'
+    }
+    render(<DocPreview doc={liveDoc} />)
+    const frame = screen.getByTestId('docs-preview-frame')
+    pinId(frame, 5)
+    fireEvent(frame, new CustomEvent('dom-ready'))
+    expect(guestState).toHaveBeenCalledWith({ guestId: 5, visible: true, tier: 'live' })
+  })
+
+  it('stays silent with no bridge and without guestState', () => {
+    /* No bridge at all — the pool still paints. */
+    render(<DocPreview doc={DOC_FIXTURES.drive[1]} />)
+    const frame = screen.getByTestId('docs-preview-frame')
+    pinId(frame, 11)
+    expect(() => {
+      fireEvent(frame, new CustomEvent('dom-ready'))
+    }).not.toThrow()
+    expect(screen.getByTestId('docs-preview-frame')).toBe(frame)
+    cleanup()
+    /* Older preload: bridge without the method. */
+    ;(window as unknown as { moki: unknown }).moki = { openExternal: vi.fn(), on: () => () => {} }
+    render(<DocPreview doc={DOC_FIXTURES.drive[1]} />)
+    const frame2 = screen.getByTestId('docs-preview-frame')
+    pinId(frame2, 11)
+    expect(() => {
+      fireEvent(frame2, new CustomEvent('dom-ready'))
+    }).not.toThrow()
+  })
+})

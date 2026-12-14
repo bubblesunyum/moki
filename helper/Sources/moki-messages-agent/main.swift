@@ -12,6 +12,10 @@ import MokiMessages
 // no file writes, no networking; stderr carries failure codes only, never
 // message text.
 
+// Process start, for the profile's "agent.startup" phase. Taken before
+// anything else runs; dyld and runtime load before main are not visible here.
+let agentProcessStart = ContinuousClock().now
+
 // A vanishing client must drop the connection, not kill the agent: with
 // SIGPIPE ignored the write fails as EPIPE and is handled like any other
 // bad client.
@@ -86,7 +90,14 @@ func rejectClient(fd: Int32) {
 /// Polls the listening fds until a connection arrives or the idle timeout
 /// expires (exit 0, letting launchd restart us on demand). Connections are
 /// served serially, one at a time.
-func runLoop(fds: [Int32]) {
+///
+/// The first time a connection is ready, the time since process start goes to
+/// the handler as the agent's startup cost: under launchd the connection is
+/// already queued when we start, so this is how long the client waited on
+/// us. (With `--socket` the first client may arrive long after start; the
+/// number then includes that idle wait.)
+func runLoop(fds: [Int32], handler: AgentHandler, processStart: ContinuousClock.Instant) {
+    var startupRecorded = false
     while true {
         var waiting = fds.map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
         let ready = waiting.withUnsafeMutableBufferPointer { buffer in
@@ -101,6 +112,10 @@ func runLoop(fds: [Int32]) {
             logAgentCode("poll_failed")
             exit(1)
         }
+        if !startupRecorded {
+            startupRecorded = true
+            handler.recordAgentStartup(ContinuousClock().now - processStart)
+        }
         for candidate in waiting where candidate.revents != 0 {
             let connection: Int32
             do {
@@ -109,7 +124,7 @@ func runLoop(fds: [Int32]) {
                 logAgentCode("accept_failed")
                 continue
             }
-            serveAgentConnection(connection)
+            serveAgentConnection(connection, handler: handler)
         }
     }
 }
@@ -117,7 +132,7 @@ func runLoop(fds: [Int32]) {
 /// Answers one connection, then closes it. Never throws, never crashes:
 /// every bad client is answered with a failure code (or dropped) and the
 /// agent goes back to listening.
-func serveAgentConnection(_ fd: Int32) {
+func serveAgentConnection(_ fd: Int32, handler: AgentHandler) {
     defer { Darwin.close(fd) }
     guard let peer = UnixSocket.peerUID(fd: fd), peer == getuid() else {
         rejectClient(fd: fd)
@@ -160,7 +175,7 @@ func serveAgentConnection(_ fd: Int32) {
         logAgentCode(AgentFailure.Code.internal.rawValue)
         return
     }
-    let reply = agentHandler.handle(requestData)
+    let reply = handler.handle(requestData)
     if case .failure(let failure) = reply {
         logAgentCode(failure.code.rawValue)
     }
@@ -186,6 +201,9 @@ if let devPath = agentArgs.socketPath {
 
 let agentVersion =
     (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "dev"
+// One handler for the agent's lifetime: it keeps chat.db and the contacts
+// warm between requests (the agent exits after 30 s idle). Not Sendable; the
+// agent is single-threaded and serves connections serially.
 let agentHandler = AgentHandler(version: agentVersion)
 let agentRequirementText = Bundle.main.object(
     forInfoDictionaryKey: AgentWire.clientRequirementInfoKey) as? String
@@ -193,4 +211,4 @@ let agentBypassSigningCheck = isDevSocket
     && agentArgs.insecureDevAllowAnyClient
     && (agentRequirementText?.isEmpty ?? true)
 
-runLoop(fds: agentListenFDs)
+runLoop(fds: agentListenFDs, handler: agentHandler, processStart: agentProcessStart)

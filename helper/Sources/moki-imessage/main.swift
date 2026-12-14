@@ -38,6 +38,8 @@ func runCLI(_ argv: [String]) -> Int32 {
         return runContacts(globals: parsed.globals, name: name)
     case .doctor:
         return runDoctor(globals: parsed.globals)
+    case .profile(let options, let plans):
+        return runProfile(globals: parsed.globals, options: options, plans: plans)
     }
 }
 
@@ -129,7 +131,7 @@ func messagesOrExit(_ reply: AgentReply) -> ([MessageRecord], Bool) {
         return (records, openedImmutable)
     case .failure(let failure):
         exit(handleFailure(failure))
-    case .chats, .contacts, .status:
+    case .chats, .contacts, .status, .profile:
         unexpectedReply()
     }
 }
@@ -140,7 +142,7 @@ func chatsOrExit(_ reply: AgentReply) -> ([ChatSummary], Bool) {
         return (chats, openedImmutable)
     case .failure(let failure):
         exit(handleFailure(failure))
-    case .messages, .contacts, .status:
+    case .messages, .contacts, .status, .profile:
         unexpectedReply()
     }
 }
@@ -157,7 +159,7 @@ func contactsOrExit(_ reply: AgentReply, name: String) -> [ContactMatch] {
             exit(ExitCode.error)
         }
         exit(handleFailure(failure))
-    case .messages, .chats, .status:
+    case .messages, .chats, .status, .profile:
         unexpectedReply()
     }
 }
@@ -168,22 +170,35 @@ func statusOrExit(_ reply: AgentReply) -> AgentStatus {
         return status
     case .failure(let failure):
         exit(handleFailure(failure))
-    case .messages, .chats, .contacts:
+    case .messages, .chats, .contacts, .profile:
         unexpectedReply()
     }
+}
+
+func profileOrExit(_ reply: AgentReply) -> SearchProfile {
+    switch reply {
+    case .profile(let profile):
+        return profile
+    case .failure(let failure):
+        exit(handleFailure(failure))
+    case .messages, .chats, .contacts, .status:
+        unexpectedReply()
+    }
+}
+
+/// Search and profile both name a person; when that name matched several
+/// contacts, prints the candidates and returns the exit code, else nil.
+func reportAmbiguousPerson(_ reply: AgentReply, query: String) -> Int32? {
+    guard case .failure(let failure) = reply, failure.code == .ambiguousPerson else { return nil }
+    for line in ambiguousPersonLines(query: query, candidates: failure.message) { eprint(line) }
+    return ExitCode.error
 }
 
 // MARK: - Commands
 
 func runSearch(globals: GlobalOptions, options: SearchOptions) -> Int32 {
     let reply = fetchOrExit(globals: globals, request: agentRequest(for: .search(options)))
-    if case .failure(let failure) = reply, failure.code == .ambiguousPerson {
-        for line in ambiguousPersonLines(
-            query: options.person ?? "", candidates: failure.message) {
-            eprint(line)
-        }
-        return ExitCode.error
-    }
+    if let code = reportAmbiguousPerson(reply, query: options.person ?? "") { return code }
     let (records, openedImmutable) = messagesOrExit(reply)
     if openedImmutable { eprint(snapshotWarning()) }
     // The agent returns newest-first; print those newest N oldest first.
@@ -193,6 +208,28 @@ func runSearch(globals: GlobalOptions, options: SearchOptions) -> Int32 {
     for record in ordered {
         print(formatMessageLine(record, dateString: formatter.string(from: record.date)))
     }
+    return ExitCode.ok
+}
+
+func runProfile(globals: GlobalOptions, options: SearchOptions, plans: Bool) -> Int32 {
+    let (reply, roundTrip) = timed {
+        fetchOrExit(globals: globals, request: agentRequest(for: .profile(options, plans: plans)))
+    }
+    // Profile output must be safe to paste anywhere, so it names no candidates.
+    if case .failure(let failure) = reply, failure.code == .ambiguousPerson {
+        eprint("person matches more than one contact; run `search` to see who, or be more specific")
+        return ExitCode.error
+    }
+    let profile = profileOrExit(reply)
+    if options.json {
+        return printJSON(ProfileEnvelope(roundTripMilliseconds: roundTrip, profile: profile))
+    }
+    // Direct mode has no transport: the in-process numbers speak for themselves.
+    if !isDirectMode(globals) {
+        print(formatRoundTripLine(
+            roundTripMilliseconds: roundTrip, agentMilliseconds: profile.totalMilliseconds))
+    }
+    for line in formatProfileLines(profile, plans: plans) { print(line) }
     return ExitCode.ok
 }
 

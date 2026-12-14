@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import XCTest
 @testable import MokiMessages
 
@@ -240,6 +241,146 @@ final class AgentHandlerTests: XCTestCase {
             return XCTFail("expected chats, got \(bigChats)")
         }
         XCTAssertEqual(allChats.count, 2)
+    }
+
+    // MARK: - Warm cache
+
+    private func profile(_ handler: AgentHandler) throws -> SearchProfile {
+        try XCTUnwrap(Fixtures.profile(handler, MessageQuery()), "expected a profile reply")
+    }
+
+    private func cacheCounters(_ profile: SearchProfile) -> [String: Int] {
+        profile.counters.filter { $0.key.hasPrefix("cache.") }
+    }
+
+    private func phase(_ name: String, in profile: SearchProfile) throws -> PhaseTiming {
+        try XCTUnwrap(profile.phases.first { $0.name == name }, "missing phase \(name)")
+    }
+
+    private func searchIDs(_ handler: AgentHandler) throws -> [Int64] {
+        guard case .messages(let records, _) = handler.handle(try requestData(.search(MessageQuery()))) else {
+            XCTFail("expected messages")
+            return []
+        }
+        return records.map(\.id)
+    }
+
+    private func insertMessage7(into dbURL: URL) throws {
+        let db = try Fixtures.openWritable(at: dbURL)
+        defer { _ = sqlite3_close(db) }
+        try Fixtures.run(db, """
+            INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, date,
+                                 is_from_me, service, associated_message_type, cache_has_attachments)
+            VALUES (7, 'm7', 'Brand new message', NULL, 1, ?, 0, 'iMessage', 0, 0)
+            """, [.integer(Fixtures.appleNS(offset: 500))])
+        try Fixtures.run(db, "INSERT INTO chat_message_join (chat_id, message_id) VALUES (1, 7)")
+        try Fixtures.syncMessageDates(db)
+    }
+
+    func testSecondProfileIsServedFromCache() throws {
+        let cold = try profile(handler)
+        XCTAssertEqual(cacheCounters(cold), ["cache.hit": 0, "cache.miss": 2])
+        XCTAssertEqual(try phase("contacts.load", in: cold).count, 4)
+        XCTAssertEqual(try phase("database.open", in: cold).count, 1)
+
+        let warm = try profile(handler)
+        XCTAssertEqual(cacheCounters(warm), ["cache.hit": 2, "cache.miss": 0])
+        XCTAssertEqual(try phase("contacts.load", in: warm).count, 0)
+        XCTAssertEqual(try phase("database.open", in: warm).count, 0)
+        XCTAssertEqual(warm.resultCount, cold.resultCount)
+    }
+
+    func testCachedHandlerSeesMessagesWrittenAfterItOpened() throws {
+        XCTAssertEqual(try searchIDs(handler), [5, 4, 3, 2, 1])
+        try insertMessage7(into: chat.dbURL)
+        XCTAssertEqual(try searchIDs(handler), [7, 5, 4, 3, 2, 1])
+        // Still the same warm connection: no reopen was needed to see it.
+        XCTAssertEqual(try phase("database.open", in: try profile(handler)).count, 0)
+    }
+
+    func testAddressBookChangeReloadsContactsAndReopensDatabase() throws {
+        _ = try profile(handler)
+        let nested = addressBook.root.appendingPathComponent("Sources/abc123/AddressBook-v22.abcddb")
+        let db = try Fixtures.openWritable(at: nested)
+        try Fixtures.run(db, "INSERT INTO ZABCDRECORD (Z_PK, ZFIRSTNAME, ZLASTNAME) VALUES (9, 'Nova', 'Quill')")
+        try Fixtures.run(db, "INSERT INTO ZABCDPHONENUMBER (ZOWNER, ZFULLNUMBER) VALUES (9, '+14155557777')")
+        _ = sqlite3_close(db)
+        // Same-instant writes could leave mtime unchanged on a coarse clock.
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: nested.path)
+
+        let reloaded = try profile(handler)
+        XCTAssertEqual(cacheCounters(reloaded), ["cache.hit": 0, "cache.miss": 2])
+        XCTAssertEqual(try phase("contacts.load", in: reloaded).count, 5)
+        // The database holds the book it was built with, so it reopens too.
+        XCTAssertEqual(try phase("database.open", in: reloaded).count, 1)
+        guard case .contacts(let matches) = handler.handle(try requestData(.contacts(name: "nova"))) else {
+            return XCTFail("expected contacts")
+        }
+        XCTAssertEqual(matches.map(\.name), ["Nova Quill"])
+
+        XCTAssertEqual(cacheCounters(try profile(handler)), ["cache.hit": 2, "cache.miss": 0])
+    }
+
+    func testReplacedChatDatabaseIsReopened() throws {
+        XCTAssertEqual(try searchIDs(handler), [5, 4, 3, 2, 1])
+        let replacement = chat.dir.appendingPathComponent("replacement.db")
+        try FileManager.default.copyItem(at: chat.dbURL, to: replacement)
+        try insertMessage7(into: replacement)
+        try FileManager.default.removeItem(at: chat.dbURL)
+        try FileManager.default.moveItem(at: replacement, to: chat.dbURL)
+
+        let after = try profile(handler)
+        XCTAssertEqual(cacheCounters(after), ["cache.hit": 1, "cache.miss": 1])  // contacts hit, database miss
+        XCTAssertEqual(try phase("database.open", in: after).count, 1)
+        XCTAssertEqual(try searchIDs(handler), [7, 5, 4, 3, 2, 1])
+    }
+
+    func testSQLiteErrorDropsTheCachedDatabase() throws {
+        XCTAssertEqual(try searchIDs(handler), [5, 4, 3, 2, 1])
+        // Ruin the file in place (same inode), so the warm connection fails.
+        let original = try Data(contentsOf: chat.dbURL)
+        try Data(count: original.count).write(to: chat.dbURL)
+        let broken = handler.handle(try requestData(.search(MessageQuery())))
+        XCTAssertEqual(failure(broken).code, .internal)
+        // Healed: the next request opens afresh instead of sticking to a dead connection.
+        try original.write(to: chat.dbURL)
+        XCTAssertEqual(try searchIDs(handler), [5, 4, 3, 2, 1])
+        XCTAssertEqual(try phase("database.open", in: try profile(handler)).count, 0)
+    }
+
+    func testDeniedContactsAreNotCachedAsEmpty() throws {
+        let denied = try makeDeniedDir()
+        let flaky = AgentHandler(
+            chatDatabaseURL: chat.dbURL, contactRoots: [denied], version: "test-9")
+        _ = try profile(flaky)
+        XCTAssertEqual(cacheCounters(try profile(flaky)), ["cache.hit": 1, "cache.miss": 1])  // database only
+        XCTAssertEqual(try phase("contacts.load", in: try profile(flaky)).count, 0)
+        // Access arrives later: the very next request loads contacts.
+        try FileManager.default.setAttributes(
+            [.posixPermissions: NSNumber(value: 0o700)], ofItemAtPath: denied.path)
+        let granted = try profile(flaky)
+        XCTAssertEqual(cacheCounters(granted), ["cache.hit": 0, "cache.miss": 2])
+    }
+
+    // MARK: - Agent startup
+
+    func testAgentStartupReportsOnceThenZero() throws {
+        handler.recordAgentStartup(.milliseconds(250))
+        let first = try profile(handler)
+        XCTAssertEqual(try phase(PhaseTiming.agentStartup, in: first).milliseconds, 250, accuracy: 1)
+        XCTAssertEqual(first.phases.first?.name, PhaseTiming.agentStartup)
+        XCTAssertEqual(try phase(PhaseTiming.agentStartup, in: try profile(handler)).milliseconds, 0)
+    }
+
+    func testAnyFirstRequestConsumesAgentStartup() throws {
+        handler.recordAgentStartup(.milliseconds(250))
+        _ = handler.handle(try requestData(.status))
+        XCTAssertEqual(try phase(PhaseTiming.agentStartup, in: try profile(handler)).milliseconds, 0)
+    }
+
+    func testNoAgentStartupPhaseWhenNeverRecorded() throws {
+        XCTAssertNil(try profile(handler).phases.first { $0.name == PhaseTiming.agentStartup })
     }
 
     // MARK: - Failure hygiene

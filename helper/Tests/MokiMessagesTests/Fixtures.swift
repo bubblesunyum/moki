@@ -241,6 +241,17 @@ enum Fixtures {
         return AddressBookFixture(dir: dir, root: root)
     }
 
+    // MARK: - Profiles
+
+    /// Sends `query` through `handler` as an encoded `AgentRequest.profile`,
+    /// as the agent receives it; nil when the reply is not a profile.
+    static func profile(_ handler: AgentHandler, _ query: MessageQuery) -> SearchProfile? {
+        guard let request = try? WireCoding.encoder.encode(AgentRequest.profile(query)),
+              case .profile(let profile) = handler.handle(request)
+        else { return nil }
+        return profile
+    }
+
     // MARK: - Writable sqlite helpers (tests only)
 
     /// chat.db mirrors `message.date` into `chat_message_join.message_date`.

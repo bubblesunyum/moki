@@ -2,15 +2,22 @@ import Foundation
 
 // Request handling for moki-messages-agent: pure, testable, no sockets.
 //
-// One AgentHandler answers one decoded request per `handle` call, opening
-// chat.db and the AddressBook fresh each time (strictly read-only) so a
-// newly granted Full Disk Access grant takes effect without restarting the
-// agent. It never throws: every failure becomes an `AgentReply.failure`
-// whose message is a fixed string — never message text, never client data.
-public struct AgentHandler: Sendable {
+// One AgentHandler answers one decoded request per `handle` call, strictly
+// read-only. It keeps chat.db and the parsed AddressBook warm between
+// requests (see AgentCache) so a request costs a couple of stat calls and the
+// query itself, not a 150 ms contact reload and a database reopen. It never
+// throws: every failure becomes an `AgentReply.failure` whose message is a
+// fixed string — never message text, never client data.
+//
+// A class because it owns mutable warm state: one thread serves it (the agent
+// answers connections serially; the CLI's direct mode makes one per process).
+public final class AgentHandler {
     private let chatDatabaseURL: URL
     private let contactRoots: [URL]
     private let version: String
+    private let cache = AgentCache()
+    /// Set once by the agent; consumed by the first request. nil: never set.
+    private var pendingStartupMilliseconds: Double?
 
     static let maxSearchLimit = 1000
     static let maxChatsLimit = 500
@@ -41,13 +48,33 @@ public struct AgentHandler: Sendable {
         return handle(request)
     }
 
+    /// Tells the handler how long the agent process took to get ready for
+    /// its first request. The next request consumes it: a profile reports it
+    /// as phase `PhaseTiming.agentStartup`, and every request after that
+    /// reports 0. Without this call (CLI direct mode) no such phase appears.
+    public func recordAgentStartup(_ elapsed: Duration) {
+        pendingStartupMilliseconds = elapsed.milliseconds
+    }
+
+    /// The agent's startup time for the first request, then 0 for every
+    /// later one; nil when no startup was ever recorded.
+    private func takeStartupMilliseconds() -> Double? {
+        guard let pending = pendingStartupMilliseconds else { return nil }
+        pendingStartupMilliseconds = 0
+        return pending
+    }
+
     /// Answers one decoded request. Never throws; every failure is an
     /// `AgentReply.failure`.
     public func handle(_ request: AgentRequest) -> AgentReply {
+        let startup = takeStartupMilliseconds()
         switch request {
         case .search(var query):
             query.limit = Self.clamped(query.limit, max: Self.maxSearchLimit)
             return search(query)
+        case .profile(var query):
+            query.limit = Self.clamped(query.limit, max: Self.maxSearchLimit)
+            return profile(query, startupMilliseconds: startup)
         case .chats(let limit):
             return chats(limit: Self.clamped(limit, max: Self.maxChatsLimit))
         case .contacts(let name):
@@ -62,57 +89,121 @@ public struct AgentHandler: Sendable {
         min(upper, max(1, value))
     }
 
+    // MARK: - Warm resources
+
+    /// A chat.db handle for one request, and how long getting it took.
+    private struct OpenedDatabase {
+        var database: ChatDatabase
+        var hit: Bool
+        var milliseconds: Double
+    }
+
+    private func openDatabase(contacts: ContactBook) throws -> OpenedDatabase {
+        let (opened, milliseconds) = try timed {
+            try cache.database(at: chatDatabaseURL, contacts: contacts)
+        }
+        return OpenedDatabase(database: opened.database, hit: opened.hit, milliseconds: milliseconds)
+    }
+
+    private func isSQLiteError(_ error: Error) -> Bool {
+        if case .sqlite? = error as? MessagesError { return true }
+        return false
+    }
+
+    /// Runs `body` against a database. A cached connection that fails with
+    /// an SQLite error is dropped and the request retried once on a fresh
+    /// one (all reads, so a retry is safe); a fresh connection's SQLite
+    /// error is the answer, and it is dropped too.
+    private func withDatabase<T>(
+        contacts: ContactBook, _ body: (OpenedDatabase) throws -> T
+    ) throws -> T {
+        let opened = try openDatabase(contacts: contacts)
+        do {
+            return try body(opened)
+        } catch where opened.hit && isSQLiteError(error) {
+            cache.dropDatabase()
+        } catch where isSQLiteError(error) {
+            cache.dropDatabase()
+            throw error
+        }
+        let fresh = try openDatabase(contacts: contacts)
+        do {
+            return try body(fresh)
+        } catch where isSQLiteError(error) {
+            cache.dropDatabase()
+            throw error
+        }
+    }
+
     // MARK: - Requests
 
-    /// Shared open path for search and chats: contacts are best-effort (a
-    /// denied AddressBook falls back to raw handles while messages stay
-    /// readable); denial or absence of chat.db maps to a failure once.
-    private func openDatabase() -> Result<ChatDatabase, AgentFailure> {
-        let book = (try? ContactBook.load(roots: contactRoots)) ?? .empty
+    private func search(_ query: MessageQuery) -> AgentReply {
+        let book = cache.contacts(roots: contactRoots).book
         do {
-            return .success(try ChatDatabase(url: chatDatabaseURL, contacts: book))
+            return try withDatabase(contacts: book) { opened in
+                .messages(try opened.database.search(query), openedImmutable: opened.database.openedImmutable)
+            }
         } catch {
             return .failure(Self.failure(for: error))
         }
     }
 
-    private func search(_ query: MessageQuery) -> AgentReply {
-        let db: ChatDatabase
-        switch openDatabase() {
-        case .failure(let failure):
-            return .failure(failure)
-        case .success(let opened):
-            db = opened
-        }
+    /// Runs `query` as `search` does, timed phase by phase, and returns
+    /// only the timings, counts and schema facts: the records never leave.
+    /// Failures map exactly as `search`'s do.
+    ///
+    /// Resource facts: counters "cache.hit" and "cache.miss" say how many of
+    /// the two warm resources (contacts, database) were served warm; phases
+    /// "contacts.load" and "database.open" time the lookup or the load, with
+    /// count 0 when served from cache and otherwise contacts parsed / 1
+    /// connection.
+    private func profile(_ query: MessageQuery, startupMilliseconds: Double?) -> AgentReply {
+        let (contacts, contactsMilliseconds) = timed { cache.contacts(roots: contactRoots) }
         do {
-            return .messages(try db.search(query), openedImmutable: db.openedImmutable)
+            return try withDatabase(contacts: contacts.book) { opened in
+                let profiler = SearchProfiler()
+                if let startupMilliseconds {
+                    profiler.add(PhaseTiming.agentStartup, milliseconds: startupMilliseconds)
+                }
+                profiler.add("contacts.load", milliseconds: contactsMilliseconds, count: contacts.loaded)
+                profiler.add("database.open", milliseconds: opened.milliseconds, count: opened.hit ? 0 : 1)
+                let (records, searchMilliseconds) = try timed {
+                    try opened.database.search(query, profiler: profiler)
+                }
+                let schema = try profiler.measure("schema.report") { try opened.database.schemaReport() }
+                let hits = (contacts.hit ? 1 : 0) + (opened.hit ? 1 : 0)
+                return .profile(SearchProfile(
+                    phases: profiler.phases,
+                    counters: ["cache.hit": hits, "cache.miss": 2 - hits],
+                    arms: profiler.arms,
+                    resultCount: records.count,
+                    rowsDecoded: profiler.rowsDecoded,
+                    attributedBodyBytes: profiler.attributedBodyBytes,
+                    totalMilliseconds: contactsMilliseconds + opened.milliseconds + searchMilliseconds,
+                    schema: schema))
+            }
         } catch {
             return .failure(Self.failure(for: error))
         }
     }
 
     private func chats(limit: Int) -> AgentReply {
-        let db: ChatDatabase
-        switch openDatabase() {
-        case .failure(let failure):
-            return .failure(failure)
-        case .success(let opened):
-            db = opened
-        }
+        let book = cache.contacts(roots: contactRoots).book
         do {
-            return .chats(try db.chats(limit: limit), openedImmutable: db.openedImmutable)
+            return try withDatabase(contacts: book) { opened in
+                .chats(try opened.database.chats(limit: limit), openedImmutable: opened.database.openedImmutable)
+            }
         } catch {
             return .failure(Self.failure(for: error))
         }
     }
 
     private func contacts(matching name: String) -> AgentReply {
-        let book: ContactBook
-        do {
-            book = try ContactBook.load(roots: contactRoots)
-        } catch {
+        let result = cache.contacts(roots: contactRoots)
+        if let error = result.error {
             return .failure(Self.failure(for: error))
         }
+        let book = result.book
         var grouped: [String: [String]] = [:]
         var order: [String] = []
         for handle in book.handles(matching: name) {
@@ -124,14 +215,17 @@ public struct AgentHandler: Sendable {
         return .contacts(matches)
     }
 
+    /// Diagnostics bypass the connection cache: doctor must say whether
+    /// chat.db can be opened now, not whether a connection opened earlier
+    /// still works. Contacts still come from the cache.
     private func status() -> AgentReply {
-        let loaded = try? ContactBook.load(roots: contactRoots)
-        let book = loaded ?? .empty
+        let contacts = cache.contacts(roots: contactRoots)
+        let loadedCount = contacts.error == nil ? contacts.book.count : nil
         do {
-            let db = try ChatDatabase(url: chatDatabaseURL, contacts: book)
+            let db = try ChatDatabase(url: chatDatabaseURL, contacts: contacts.book)
             return .status(AgentStatus(
                 chatDatabase: .ok,
-                contactCount: loaded?.count,
+                contactCount: loadedCount,
                 openedImmutable: db.openedImmutable,
                 version: version))
         } catch {
@@ -142,13 +236,13 @@ public struct AgentHandler: Sendable {
                 case .accessDenied:
                     return .status(AgentStatus(
                         chatDatabase: .accessDenied,
-                        contactCount: loaded?.count,
+                        contactCount: loadedCount,
                         openedImmutable: false,
                         version: version))
                 case .notFound:
                     return .status(AgentStatus(
                         chatDatabase: .notFound,
-                        contactCount: loaded?.count,
+                        contactCount: loadedCount,
                         openedImmutable: false,
                         version: version))
                 case .sqlite, .ambiguousPerson:
@@ -182,4 +276,12 @@ public struct AgentHandler: Sendable {
         }
         return AgentFailure(code: .internal, message: "internal error")
     }
+}
+
+/// Runs `body` and returns its value with how long it took, in milliseconds.
+public func timed<T>(_ body: () throws -> T) rethrows -> (value: T, milliseconds: Double) {
+    let clock = ContinuousClock()
+    let start = clock.now
+    let value = try body()
+    return (value, (clock.now - start).milliseconds)
 }

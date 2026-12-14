@@ -2,6 +2,7 @@ import { createElement, useEffect, useRef, useState } from 'react'
 import { getBridge } from '../../../rpc/bridge'
 import { useOverlayNavigation } from '../../../shell/screenHistory'
 import { Icon, IconButton, Peek, Text } from '../../../ui'
+import { useGuestLifecycle } from './useGuestLifecycle'
 import { useSandboxedWebview } from './useWebviewGuest'
 import { hostOf, isSecureUrl, WEBVIEW_GUEST_ATTRS } from './webviewShared'
 import './WebPeek.css'
@@ -10,6 +11,8 @@ export interface WebPeekProps {
   url: string
   onClose(): void
   onExpand(url: string): void
+  /* Visible while mounted — the future sidebar-tab seam, one prop away. */
+  visible?: boolean
 }
 
 /* Arc-style Peek: the popup floats as a centered card over a dimmed
@@ -20,20 +23,23 @@ export interface WebPeekProps {
  * ⌘O expand, host label, popup handling and the sandboxed <webview>.
  * Same partition as the tile, so a sign-in started in the peek finishes
  * logged in. */
-export function WebPeek({ url, onClose, onExpand }: WebPeekProps): React.JSX.Element | null {
+export function WebPeek({ url, onClose, onExpand, visible = true }: WebPeekProps): React.JSX.Element | null {
   const [current, setCurrent] = useState<string>(url)
   const currentRef = useRef<string>(url)
+  const [guestReady, setGuestReady] = useState(false)
 
   /* Auth redirects stay in the peek: follow validated navigations so the
    * title bar and Expand track where the flow actually landed. Popups from
    * inside the peek route through main back to the tile, which swaps the
    * peek content — no peek-in-peek. */
-  const { setView, go, canGoBack, canGoForward } = useSandboxedWebview({
+  const { setView, go, canGoBack, canGoForward, getGuestId } = useSandboxedWebview({
     onNavigate: (next) => {
       currentRef.current = next
       setCurrent(next)
-    }
+    },
+    onReady: () => setGuestReady(true)
   })
+  useGuestLifecycle({ getGuestId, visible, url: current, ready: guestReady })
 
   /* The window chrome's Back/Forward follow the peek while it is open, the
    * way they follow the front-most surface in a browser: walk the guest's

@@ -375,6 +375,37 @@ export function isOpenExternalAllowedUrl(url: unknown): url is string {
  * main re-exports it, and the renderer cutover is a follow-up. */
 export const WEBSITES_PARTITION = 'persist:moki-websites' as const
 
+/** A webview guest's freeze tier: `live` guests keep running while hidden
+ * so their notifications keep arriving; `standard` guests freeze. */
+export type GuestTier = 'live' | 'standard'
+
+export interface GuestStateParams {
+  guestId: number
+  visible: boolean
+  tier: GuestTier
+}
+
+/* Origins whose guests must keep running while hidden so their notifications
+ * keep arriving (mail, chat, calendar). Short on purpose. */
+export const LIVE_GUEST_ORIGINS: ReadonlySet<string> = new Set([
+  'https://mail.google.com',
+  'https://calendar.google.com',
+  'https://app.slack.com',
+  'https://messages.google.com',
+  'https://web.whatsapp.com',
+  'https://discord.com'
+])
+
+/** The freeze tier for a guest URL: origin in LIVE_GUEST_ORIGINS is `live`,
+ * everything else (including unparseable URLs) is `standard`. */
+export function guestTierFor(url: string): GuestTier {
+  try {
+    return LIVE_GUEST_ORIGINS.has(new URL(url).origin) ? 'live' : 'standard'
+  } catch {
+    return 'standard'
+  }
+}
+
 /** Typed `window.moki` bridge exposed by the preload. */
 export interface MokiApi {
   call<M extends RpcMethod>(method: M, params?: RpcParams<M>): Promise<RpcResult<M>>
@@ -385,4 +416,7 @@ export interface MokiApi {
   openExternal(url: string): Promise<void>
   /** Main-process Day methods over the `day:call` channel (no helper). */
   local<M extends DayLocalMethod>(method: M, params?: DayLocalParams<M>): Promise<DayLocalResult<M>>
+  /** Webview guest visibility/tier over `web:guestState` (main freezes hidden
+   * standard guests; preload forwards, main validates and owns the guest). */
+  guestState(params: GuestStateParams): Promise<void>
 }

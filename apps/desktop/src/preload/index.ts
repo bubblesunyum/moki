@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import {
   isOpenExternalAllowedUrl,
+  type GuestStateParams,
   type MokiApi
 } from '../../../../packages/protocol/src/index'
 import {
@@ -33,7 +34,10 @@ const api: MokiApi = {
     return ipcRenderer.invoke('shell:openExternal', url) as Promise<void>
   },
 
-  local: (method, params) => ipcRenderer.invoke('day:call', method, params) as never
+  local: (method, params) => ipcRenderer.invoke('day:call', method, params) as never,
+
+  guestState: (params: GuestStateParams) =>
+    ipcRenderer.invoke('web:guestState', params) as Promise<void>
 }
 
 contextBridge.exposeInMainWorld('moki', api)

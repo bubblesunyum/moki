@@ -68,9 +68,7 @@ final class SearchPlanTests: XCTestCase {
                     let plan = try explain(url, sql, params)
                     XCTAssertFalse(plan.contains("TEMP B-TREE"), "\(context)\n\(plan)")
                     XCTAssertFalse(plan.contains("MULTI-INDEX OR"), "\(context)\n\(plan)")
-                    let index = arm.source == nil
-                        ? "message_idx_date" : "chat_message_join_idx_message_date_id_chat_id"
-                    XCTAssertTrue(plan.contains(index), "\(context)\n\(plan)")
+                    XCTAssertTrue(plan.contains(Self.index(for: arm)), "\(context)\n\(plan)")
                 }
             }
         }
@@ -100,11 +98,88 @@ final class SearchPlanTests: XCTestCase {
 
         // The walk is proportional to the 101 rows since, not the 10,000
         // nanosecond rows a seconds-scale lower bound would cover.
-        let whole = db.sql.statement(for: MessageArm(source: nil, scale: .nanoseconds),
+        let whole = db.sql.statement(for: MessageArm(source: .everything, scale: .nanoseconds),
                                      query: MessageQuery(), after: nil, limit: 1_000_000)
         let sinceSteps = try Fixtures.vmSteps(at: url, nano.sql, nano.parameters)
         let wholeSteps = try Fixtures.vmSteps(at: url, whole.sql, whole.parameters)
         XCTAssertLessThan(sinceSteps * 20, wholeSteps)
+    }
+
+    func testPersonReadsOneToOneChatsAndOwnMessagesPerHandle() throws {
+        for (name, url) in try Self.fixtures() {
+            let db = try open(url)
+            let handleMap = try db.loadHandles()
+            let scales: [DateScale] = name == "mixed" ? [.nanoseconds, .seconds] : [.both]
+
+            // Sam's 1:1 chat per chat; the group only through Sam's handle.
+            let own = try db.plan(MessageQuery(person: "Sam Rivera"), handleMap: handleMap)
+            XCTAssertEqual(own, scales.flatMap { scale in
+                [MessageArm(source: .chat(ChatSource(chatID: 1, senders: nil)), scale: scale),
+                 MessageArm(source: .sender(handle: 1, chats: [Self.groupChat]), scale: scale)]
+            }, name)
+            // With groups, every chat stays its own arm.
+            let groups = try db.plan(MessageQuery(person: "Sam Rivera", includeGroups: true), handleMap: handleMap)
+            XCTAssertEqual(groups.map(\.chatID), scales.flatMap { _ in [1, Self.groupChat] }, name)
+            // With a chat filter, the group is read per chat, Sam's messages only.
+            let filtered = try db.plan(MessageQuery(person: "Sam Rivera", chat: "Group"), handleMap: handleMap)
+            XCTAssertEqual(filtered.map(\.source), scales.map { _ in .chat(ChatSource(chatID: Self.groupChat, senders: [1])) }, name)
+
+            let cursor = Cursor(date: Fixtures.appleNS(offset: -100), id: 11_900)
+            let query = MessageQuery(person: "Sam Rivera", since: Self.date(ofMessage: 500), limit: 3)
+            for arm in own + groups {
+                let (sql, params) = db.sql.statement(for: arm, query: query, after: cursor, limit: 3)
+                let plan = try explain(url, sql, params)
+                let context = "\(name) \(arm)\n\(plan)"
+                XCTAssertFalse(plan.contains("TEMP B-TREE"), context)
+                XCTAssertFalse(plan.contains("MULTI-INDEX OR"), context)
+                // A single range: the equality prefix plus the date bounds.
+                switch arm.source {
+                case .sender:
+                    XCTAssertTrue(plan.contains("USING INDEX message_idx_handle (handle_id=? AND date"), context)
+                    // Driven from the handle index; filed in one of the
+                    // person's groups is one message_id seek per row.
+                    XCTAssertTrue(plan.hasPrefix("SEARCH m USING INDEX message_idx_handle"), context)
+                    XCTAssertTrue(plan.contains("CORRELATED SCALAR SUBQUERY") || plan.contains("SEARCH j EXISTS"), context)
+                    XCTAssertTrue(plan.contains("SEARCH j USING INDEX chat_message_join_idx_message_id_only (message_id=?)")
+                                  || plan.contains("SEARCH j EXISTS USING INDEX chat_message_join_idx_message_id_only"),
+                                  context)
+                case .chat:
+                    XCTAssertTrue(plan.contains(
+                        "INDEX chat_message_join_idx_message_date_id_chat_id (chat_id=? AND message_date"), context)
+                case .everything:
+                    XCTFail(context)
+                }
+            }
+        }
+    }
+
+    /// A person with four handles in 189 chats, 185 of them groups (the
+    /// real profile's shape): eight arms without groups, 189 with.
+    func testManyGroupPersonPlansOneArmPerHandleAndSameResults() throws {
+        let built = try Self.buildManyGroups()
+        defer { try? FileManager.default.removeItem(at: built.url.deletingLastPathComponent()) }
+        let rameen = ContactBook(contacts: [Contact(name: "Rameen", handles: built.handles)])
+        let db = try ChatDatabase(url: built.url, contacts: rameen)
+        let handleMap = try db.loadHandles()
+
+        let own = try db.plan(MessageQuery(person: "Rameen"), handleMap: handleMap)
+        XCTAssertEqual(own.count, 8)
+        let senders = own.compactMap { arm -> Set<Int64>? in
+            if case .sender(_, let chats) = arm.source { chats } else { nil }
+        }
+        XCTAssertEqual(senders, Array(repeating: Set(5...189), count: 4), "his current groups only")
+        let groups = try db.plan(MessageQuery(person: "Rameen", includeGroups: true), handleMap: handleMap)
+        XCTAssertEqual(groups.count, 189)
+
+        let found = try db.search(MessageQuery(person: "Rameen", limit: 1_000_000))
+        XCTAssertEqual(found.map(\.id), built.expectedOwn)
+        XCTAssertEqual(found.map(\.id), try Self.bruteForceOwn(built.url, handles: 1...4))
+        XCTAssertFalse(found.contains { built.notHis.contains($0.id) })
+        let everything = try db.search(MessageQuery(person: "Rameen", includeGroups: true, limit: 1_000_000))
+        XCTAssertEqual(everything.map(\.id), built.expectedWithGroups)
+        XCTAssertFalse(everything.contains { built.notHis.contains($0.id) })
+        let newest = try db.search(MessageQuery(person: "Rameen", limit: 3))
+        XCTAssertEqual(newest.map(\.id), Array(built.expectedOwn.prefix(3)))
     }
 
     // MARK: - Correctness
@@ -136,7 +211,7 @@ final class SearchPlanTests: XCTestCase {
             // A keyword nobody said reads every row of the 50 chats, once.
             let db = try open(url)
             let query = MessageQuery(keyword: "zebra", chat: "iMessage;-;", limit: 50)
-            let chats = Set(try db.plan(query, handleMap: db.loadHandles()).compactMap(\.source?.chatID))
+            let chats = Set(try db.plan(query, handleMap: db.loadHandles()).compactMap(\.chatID))
             XCTAssertEqual(chats.count, Self.directChats, name)
             XCTAssertEqual(try db.search(query), [], name)
             XCTAssertEqual(db.rowsFetched, directRows, name)
@@ -193,6 +268,14 @@ final class SearchPlanTests: XCTestCase {
         [("uniform", try uniform.get()), ("mixed", try mixed.get())]
     }
 
+    private static func index(for arm: MessageArm) -> String {
+        switch arm.source {
+        case .everything: return "message_idx_date"
+        case .chat: return "chat_message_join_idx_message_date_id_chat_id"
+        case .sender: return "message_idx_handle"
+        }
+    }
+
     private func open(_ url: URL) throws -> ChatDatabase {
         try ChatDatabase(url: url, contacts: sam)
     }
@@ -214,6 +297,121 @@ final class SearchPlanTests: XCTestCase {
             .joined(separator: "\n")
     }
 
+    /// Rameen (handles 1...4) has a 1:1 chat per handle (chats 1...4) and
+    /// is in groups 5...189 alongside two of handles 5...20; group 190 is
+    /// without him. Every chat holds six messages, one of them mine; in a
+    /// 1:1 chat mine carries his handle, as the real chat.db does. Message
+    /// 1 is also filed in group 5. `notHis` are two of his messages that
+    /// no person search returns: one in group 191, which he has left, and
+    /// one deleted (no chat_message_join row).
+    private static func buildManyGroups() throws -> (
+        url: URL, handles: [String], expectedOwn: [Int64], expectedWithGroups: [Int64], notHis: Set<Int64>
+    ) {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MokiMessagesTests-groups-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("chat.db", isDirectory: false)
+        let db = try Fixtures.openWritable(at: url)
+        defer { _ = sqlite3_close(db) }
+        for statement in schema { try Fixtures.exec(db, statement) }
+        try Fixtures.exec(db, "BEGIN")
+        let phone = { (handle: Int64) in String(format: "+1222%07d", handle) }
+        for handle in Int64(1)...20 {
+            try Fixtures.run(db, "INSERT INTO handle VALUES (?, ?, 'iMessage')", [.integer(handle), .text(phone(handle))])
+        }
+        var id: Int64 = 0
+        let insertMessage = { (handle: Int64, chat: Int64?) in
+            id += 1
+            try Fixtures.run(db, """
+                INSERT INTO message (ROWID, guid, text, handle_id, date, is_from_me, service,
+                                     associated_message_type, cache_has_attachments)
+                VALUES (?, ?, ?, ?, ?, ?, 'iMessage', 0, 0)
+                """, [.integer(id), .text("g\(id)"), .text("message \(id)"), .integer(handle),
+                      .integer(Fixtures.appleNS(offset: Double(id))), .integer(handle == 0 ? 1 : 0)])
+            guard let chat else { return }
+            try Fixtures.run(db, "INSERT INTO chat_message_join VALUES (?, ?, ?)",
+                             [.integer(chat), .integer(id), .integer(Fixtures.appleNS(offset: Double(id)))])
+        }
+        var members: [Int64: [Int64]] = [:]
+        for chat in Int64(1)...191 {
+            let group = chat > 4
+            members[chat] = !group ? [chat] : [5 + chat % 16, 5 + (chat + 1) % 16] + (chat < 190 ? [1 + chat % 4] : [])
+            try Fixtures.run(db, "INSERT INTO chat VALUES (?, ?, ?, ?)",
+                             [.integer(chat), .text(group ? "chat\(chat)" : "iMessage;-;" + phone(chat)),
+                              group ? .text("Group \(chat)") : .null, .integer(group ? 43 : 45)])
+            for handle in members[chat]! {
+                try Fixtures.run(db, "INSERT INTO chat_handle_join VALUES (?, ?)", [.integer(chat), .integer(handle)])
+            }
+        }
+        var own: Set<Int64> = [], all: Set<Int64> = []
+        for chat in Int64(1)...190 {
+            let group = chat > 4
+            let people = members[chat]!
+            for slot in 0 ..< 6 {
+                let mine = slot == 5
+                let handle = mine ? (group ? 0 : chat) : people[slot % people.count]
+                try insertMessage(handle, chat)
+                guard chat < 190 else { continue }
+                all.insert(id)
+                if !group || (1...4).contains(handle) { own.insert(id) }
+            }
+        }
+        try insertMessage(1, 191)
+        let left = id
+        try insertMessage(2, nil)
+        let deleted = id
+        try Fixtures.exec(db, "INSERT INTO chat_message_join SELECT 5, ROWID, date FROM message WHERE ROWID = 1")
+        try Fixtures.exec(db, "COMMIT")
+        for statement in indexes { try Fixtures.exec(db, statement) }
+        return (url, (1...4).map { phone(Int64($0)) }, own.sorted(by: >), all.sorted(by: >), [left, deleted])
+    }
+
+    /// The person's messages by definition, newest first: everything in
+    /// their one-to-one chats, plus what their handles sent in the groups
+    /// they are in. Joins every row; no arms, cursors or merging.
+    private static func bruteForceOwn(_ url: URL, handles: ClosedRange<Int64>) throws -> [Int64] {
+        let list = handles.map(String.init).joined(separator: ", ")
+        return try SQLite(path: url.path).query("""
+            SELECT DISTINCT m.ROWID, m.date FROM message m
+            JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
+            JOIN chat c ON c.ROWID = cmj.chat_id
+            WHERE cmj.chat_id IN (SELECT chat_id FROM chat_handle_join WHERE handle_id IN (\(list)))
+              AND (c.style = 45 OR m.handle_id IN (\(list)))
+            ORDER BY m.date DESC, m.ROWID DESC
+            """).compactMap { $0.integer(at: 0) }
+    }
+
+    private static let schema = [
+        "CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT, service TEXT)",
+        "CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, chat_identifier TEXT, display_name TEXT, style INTEGER)",
+        """
+        CREATE TABLE message (ROWID INTEGER PRIMARY KEY, guid TEXT, text TEXT,
+                              attributedBody BLOB, handle_id INTEGER, date INTEGER,
+                              is_from_me INTEGER, service TEXT,
+                              associated_message_type INTEGER, cache_has_attachments INTEGER)
+        """,
+        """
+        CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER,
+                                        message_date INTEGER DEFAULT 0,
+                                        PRIMARY KEY (chat_id, message_id))
+        """,
+        "CREATE TABLE chat_handle_join (chat_id INTEGER, handle_id INTEGER, UNIQUE (chat_id, handle_id))",
+        "CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER)",
+    ]
+
+    /// The real chat.db's indexes, including message_idx_handle.
+    private static let indexes = [
+        "CREATE INDEX message_idx_date ON message(date)",
+        "CREATE INDEX message_idx_handle ON message(handle_id, date)",
+        """
+        CREATE INDEX chat_message_join_idx_message_date_id_chat_id
+        ON chat_message_join(chat_id, message_date, message_id)
+        """,
+        "CREATE INDEX chat_message_join_idx_message_id_only ON chat_message_join(message_id)",
+        "CREATE INDEX chat_handle_join_idx_handle_id ON chat_handle_join(handle_id)",
+        "CREATE INDEX message_attachment_join_idx_message_id ON message_attachment_join(message_id)",
+    ]
+
     /// The real chat.db's tables and indexes, filled in one transaction.
     private static func build(secondsRows: Int) throws -> URL {
         let dir = FileManager.default.temporaryDirectory
@@ -224,22 +422,7 @@ final class SearchPlanTests: XCTestCase {
         defer { _ = sqlite3_close(db) }
         let baseSeconds = Int64(Fixtures.baseDate.timeIntervalSince1970 - AppleTime.epochOffset)
         let baseNanoseconds = Fixtures.appleNS(offset: 0)
-        let statements = [
-            "CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT, service TEXT)",
-            "CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, chat_identifier TEXT, display_name TEXT, style INTEGER)",
-            """
-            CREATE TABLE message (ROWID INTEGER PRIMARY KEY, guid TEXT, text TEXT,
-                                  attributedBody BLOB, handle_id INTEGER, date INTEGER,
-                                  is_from_me INTEGER, service TEXT,
-                                  associated_message_type INTEGER, cache_has_attachments INTEGER)
-            """,
-            """
-            CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER,
-                                            message_date INTEGER DEFAULT 0,
-                                            PRIMARY KEY (chat_id, message_id))
-            """,
-            "CREATE TABLE chat_handle_join (chat_id INTEGER, handle_id INTEGER, UNIQUE (chat_id, handle_id))",
-            "CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER)",
+        let statements = schema + [
             "BEGIN",
             """
             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < \(directChats))
@@ -274,16 +457,7 @@ final class SearchPlanTests: XCTestCase {
             SELECT \(groupChat), ROWID, date FROM message WHERE ROWID = \(duplicatedMessage)
             """,
             "COMMIT",
-            "CREATE INDEX message_idx_date ON message(date)",
-            "CREATE INDEX message_idx_handle ON message(handle_id, date)",
-            """
-            CREATE INDEX chat_message_join_idx_message_date_id_chat_id
-            ON chat_message_join(chat_id, message_date, message_id)
-            """,
-            "CREATE INDEX chat_message_join_idx_message_id_only ON chat_message_join(message_id)",
-            "CREATE INDEX chat_handle_join_idx_handle_id ON chat_handle_join(handle_id)",
-            "CREATE INDEX message_attachment_join_idx_message_id ON message_attachment_join(message_id)",
-        ]
+        ] + indexes
         for statement in statements { try Fixtures.exec(db, statement) }
         return url
     }
