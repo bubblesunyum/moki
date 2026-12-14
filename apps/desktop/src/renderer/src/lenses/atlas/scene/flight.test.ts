@@ -52,6 +52,14 @@ function settle(flight: { frame: (dt: number, t: number) => CameraPose }): Camer
 }
 
 describe('createFlight', () => {
+  it('moves the camera 1:1 with a drag on the very next frame, no easing', () => {
+    const { canvas, flight } = setup()
+    const rest = flight.frame(0.016, 0).yaw
+    drag(canvas, 100)
+    // 0.12° per pixel, applied at once: no spring lag behind the hand.
+    expect(flight.frame(0.016, 0.016).yaw).toBeCloseTo(rest - 12, 1)
+  })
+
   it('keeps the orbit across a chain-only change', () => {
     const { canvas, flight } = setup()
     drag(canvas, 100)

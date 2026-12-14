@@ -2,9 +2,11 @@ import { ATLAS_FALLBACK_SIZE, type SceneView, type StageSize } from './contract'
 import type { CameraPose } from './cameraRig'
 
 /* Camera flight: a critically damped spring (~900ms) toward the rest pose
- * for the current view — interruptible by drag orbit (±35° yaw, 25–50°
- * pitch) and wheel zoom. At rest a barely-there drift and small pointer
- * parallax keep the hologram alive. Reduced motion cuts the flight. */
+ * for the current view. Drag orbit (±35° yaw, 25–50° pitch) and wheel zoom
+ * move the camera directly, 1:1 with the input — the spring only carries
+ * view changes. At rest a barely-there drift and small pointer parallax
+ * keep the hologram alive; parallax holds still while dragging. Reduced
+ * motion cuts the flight. */
 
 export interface Flight {
   /** Steer at a new view (resets orbit offsets and zoom). */
@@ -65,13 +67,14 @@ export function createFlight(opts: {
     current.tz = pose.target.z
     vel.yaw = vel.pitch = vel.distance = vel.tx = vel.ty = vel.tz = 0
   }
+  const pitchFor = (off: number): number => Math.min(50, Math.max(25, goal.pitch + off))
   let lastPointer: { x: number; y: number } | null = null
   const onPointerDown = (event: PointerEvent): void => {
     lastPointer = { x: event.clientX, y: event.clientY }
   }
   const onPointerMove = (event: PointerEvent): void => {
     const rect = opts.canvas.getBoundingClientRect()
-    if (rect.width > 0) {
+    if (rect.width > 0 && lastPointer === null) {
       parallax.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
       parallax.y = ((event.clientY - rect.top) / rect.height) * 2 - 1
     }
@@ -81,16 +84,23 @@ export function createFlight(opts: {
     if (Math.hypot(dx, dy) < 2) return
     lastPointer = { x: event.clientX, y: event.clientY }
     // Grab the table: dragging right turns the city right, so the camera
-    // orbits the other way (yaw grows toward +x).
-    goalYawOff = Math.min(35, Math.max(-35, goalYawOff - dx * 0.12))
-    goalPitchOff = Math.min(14, Math.max(-11, goalPitchOff + dy * 0.1))
+    // orbits the other way (yaw grows toward +x). The same step lands on
+    // the camera now, not through the spring, so the city follows the hand.
+    const yawTo = Math.min(35, Math.max(-35, goalYawOff - dx * 0.12))
+    const pitchTo = Math.min(14, Math.max(-11, goalPitchOff + dy * 0.1))
+    current.yaw += yawTo - goalYawOff
+    current.pitch += pitchFor(pitchTo) - pitchFor(goalPitchOff)
+    goalYawOff = yawTo
+    goalPitchOff = pitchTo
   }
   const onPointerUp = (): void => {
     lastPointer = null
   }
   const onWheel = (event: WheelEvent): void => {
     event.preventDefault()
-    zoomMul = Math.min(1.6, Math.max(0.6, zoomMul * (1 + event.deltaY * 0.001)))
+    const next = Math.min(1.6, Math.max(0.6, zoomMul * (1 + event.deltaY * 0.001)))
+    current.distance *= next / zoomMul
+    zoomMul = next
   }
   opts.canvas.addEventListener('pointerdown', onPointerDown)
   opts.canvas.addEventListener('pointermove', onPointerMove)
@@ -114,7 +124,7 @@ export function createFlight(opts: {
         current[key] += vel[key] * dt
       }
       integrate('yaw', goal.yaw + goalYawOff)
-      integrate('pitch', Math.min(50, Math.max(25, goal.pitch + goalPitchOff)))
+      integrate('pitch', pitchFor(goalPitchOff))
       integrate('distance', goal.distance * zoomMul)
       integrate('tx', goal.target.x)
       integrate('ty', goal.target.y)
