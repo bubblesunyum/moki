@@ -2,7 +2,7 @@ import { createElement, useEffect, useRef, useState } from 'react'
 import { getBridge } from '../../../rpc/bridge'
 import { useOverlayNavigation } from '../../../shell/screenHistory'
 import { Icon, IconButton, Peek, Text } from '../../../ui'
-import { useGuestLifecycle } from './useGuestLifecycle'
+import { useGuestLifecycle } from '../../../web/useGuestLifecycle'
 import { useSandboxedWebview } from './useWebviewGuest'
 import { hostOf, isSecureUrl, WEBVIEW_GUEST_ATTRS } from './webviewShared'
 import './WebPeek.css'
@@ -11,8 +11,6 @@ export interface WebPeekProps {
   url: string
   onClose(): void
   onExpand(url: string): void
-  /* Visible while mounted — the future sidebar-tab seam, one prop away. */
-  visible?: boolean
 }
 
 /* Arc-style Peek: the popup floats as a centered card over a dimmed
@@ -23,7 +21,7 @@ export interface WebPeekProps {
  * ⌘O expand, host label, popup handling and the sandboxed <webview>.
  * Same partition as the tile, so a sign-in started in the peek finishes
  * logged in. */
-export function WebPeek({ url, onClose, onExpand, visible = true }: WebPeekProps): React.JSX.Element | null {
+export function WebPeek({ url, onClose, onExpand }: WebPeekProps): React.JSX.Element | null {
   const [current, setCurrent] = useState<string>(url)
   const currentRef = useRef<string>(url)
   const [guestReady, setGuestReady] = useState(false)
@@ -39,7 +37,8 @@ export function WebPeek({ url, onClose, onExpand, visible = true }: WebPeekProps
     },
     onReady: () => setGuestReady(true)
   })
-  useGuestLifecycle({ getGuestId, visible, url: current, ready: guestReady })
+  /* On screen while mounted. */
+  useGuestLifecycle({ getGuestId, visible: true, url: current, ready: guestReady })
 
   /* The window chrome's Back/Forward follow the peek while it is open, the
    * way they follow the front-most surface in a browser: walk the guest's

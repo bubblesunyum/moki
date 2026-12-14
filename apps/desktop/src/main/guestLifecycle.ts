@@ -1,11 +1,11 @@
 // Hidden webview guests stop costing CPU without reloading. The docs
-// preview pool keeps up to 10 guests attached with inactive ones only
-// visibility:hidden, so Chromium never throttles them — and window-level
-// hiding is already handled by Chromium, so only per-guest state matters.
-// This module freezes hidden `standard` guests through the debugger's
-// Page.setWebLifecycleState (page state is kept, nothing reloads) and
-// resumes them on show. `live` guests (mail, chat, calendar) never freeze,
-// so their notifications keep arriving. The same policy also serves future
+// preview pool keeps inactive guests attached with visibility:hidden, which
+// already reports document.visibilityState 'hidden' and throttles their
+// timers (~1/s on Electron 45); Page.setWebLifecycleState 'frozen' stops
+// their JS entirely with no reload. On show the CSS flip back to visible
+// re-marks the guest visible and 'active' unfreezes it — verified in
+// either order. `live` guests (mail, chat, calendar) never freeze, so
+// their notifications keep arriving. The same policy also serves future
 // sidebar browser tabs: they report the same state shape.
 //
 // The policy core is Electron-free and unit-testable with fake timers: one

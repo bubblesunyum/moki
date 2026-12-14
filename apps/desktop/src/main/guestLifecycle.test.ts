@@ -244,6 +244,27 @@ describe('web:guestState wiring', () => {
     ])
   })
 
+  it('resumes through the debugger when the guest shows after a freeze', async () => {
+    setupGuestLifecycle()
+    const sender = makeSender()
+    const guest = makeGuest(sender)
+    const handler = guestStateHandler()
+    expect(handler({ sender }, { guestId: guest.id, visible: false, tier: 'standard' })).toBeUndefined()
+    vi.advanceTimersByTime(FREEZE_GRACE_MS)
+    await Promise.resolve()
+    expect(guest.debugger.commands).toEqual([
+      { method: 'Page.setWebLifecycleState', params: { state: 'frozen' } }
+    ])
+    expect(handler({ sender }, { guestId: guest.id, visible: true, tier: 'standard' })).toBeUndefined()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(guest.debugger.commands).toEqual([
+      { method: 'Page.setWebLifecycleState', params: { state: 'frozen' } },
+      { method: 'Page.setWebLifecycleState', params: { state: 'active' } }
+    ])
+    expect(guest.debugger.detached).toBe(true)
+  })
+
   it('ignores invalid params without throwing', () => {
     setupGuestLifecycle()
     const sender = makeSender()

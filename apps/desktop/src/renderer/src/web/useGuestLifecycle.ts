@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { guestTierFor } from '../../../../../../../../packages/protocol/src/index'
-import { getBridge } from '../../../rpc/bridge'
+import { guestTierFor } from '../../../../../../packages/protocol/src/index'
+import { getBridge } from '../rpc/bridge'
 
 /* One reusable guest-visibility capability for every web surface (Day
  * tile, Peek, Docs pool, future sidebar tabs): tells main which guests

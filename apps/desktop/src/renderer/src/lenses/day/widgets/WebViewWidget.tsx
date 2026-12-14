@@ -3,7 +3,7 @@ import { getBridge } from '../../../rpc/bridge'
 import { IconButton, Text } from '../../../ui'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { WebPeek } from './WebPeek'
-import { useGuestLifecycle } from './useGuestLifecycle'
+import { useGuestLifecycle } from '../../../web/useGuestLifecycle'
 import { useSandboxedWebview, useWebviewContextMenu, useWebviewPopup } from './useWebviewGuest'
 import {
   normalizeAddress,
@@ -42,7 +42,7 @@ export function initialPeekUrl(): string | null {
  * every redirect or param change and reload the page out from under
  * itself (stuck skeletons); did-navigate updates the draft and the
  * persisted home so a restart resumes position, without touching src. */
-export function WebViewWidget({ visible = true }: { visible?: boolean }): React.JSX.Element {
+export function WebViewWidget(): React.JSX.Element {
   const [home, setHome] = usePersistentState<string>(
     WEBVIEW_STORAGE_KEY,
     validateWebviewHome,
@@ -76,9 +76,8 @@ export function WebViewWidget({ visible = true }: { visible?: boolean }): React.
     },
     onReady: () => setGuestReady(true)
   })
-  /* Visible while mounted (the tile is on screen when mounted) — the
-   * `visible` prop is the future sidebar-tab seam, one prop away. */
-  useGuestLifecycle({ getGuestId, visible, url: home, ready: guestReady })
+  /* On screen while mounted. */
+  useGuestLifecycle({ getGuestId, visible: true, url: home, ready: guestReady })
 
   /* Popup route: main denied the native window and forwarded the URL;
    * the hook re-validates before anything loads. */
