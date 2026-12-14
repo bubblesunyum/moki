@@ -92,6 +92,10 @@ func handleSocketError(_ error: SocketError) -> Int32 {
 /// so failure.message is safe to print.
 func handleFailure(_ failure: AgentFailure) -> Int32 {
     switch failure.code {
+    case .ambiguousPerson:
+        // Only search carries a query; runSearch handles this before here.
+        eprint("moki-imessage: several contacts match — use a fuller name")
+        return ExitCode.error
     case .accessDenied:
         eprint(agentAccessDeniedMessage())
         return ExitCode.accessDenied
@@ -172,8 +176,15 @@ func statusOrExit(_ reply: AgentReply) -> AgentStatus {
 // MARK: - Commands
 
 func runSearch(globals: GlobalOptions, options: SearchOptions) -> Int32 {
-    let (records, openedImmutable) = messagesOrExit(
-        fetchOrExit(globals: globals, request: agentRequest(for: .search(options))))
+    let reply = fetchOrExit(globals: globals, request: agentRequest(for: .search(options)))
+    if case .failure(let failure) = reply, failure.code == .ambiguousPerson {
+        for line in ambiguousPersonLines(
+            query: options.person ?? "", candidates: failure.message) {
+            eprint(line)
+        }
+        return ExitCode.error
+    }
+    let (records, openedImmutable) = messagesOrExit(reply)
     if openedImmutable { eprint(snapshotWarning()) }
     // The agent returns newest-first; print those newest N oldest first.
     let ordered = Array(records.reversed())

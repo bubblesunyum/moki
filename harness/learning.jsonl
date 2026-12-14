@@ -30,3 +30,4 @@
 {"bead": "mok-e43", "head": "3c7852e1d5d62845b3e597fba558f2de7fb1f81a", "kind": "reflect-deferred", "packet": ".tmp/reflect-20261211-005436-49346.md", "start": "3885b9da5ad369a747488d825219ab4ae2174692", "ts": "2026-12-11T06:54:36Z"}
 {"bead": "mok-a6v", "head": "808c23ea0817f17bc5bb18db2cc549e8403c7ccc", "kind": "reflect-deferred", "packet": ".tmp/reflect-20261212-160210-43338.md", "start": "808c23ea0817f17bc5bb18db2cc549e8403c7ccc", "ts": "2026-12-12T22:02:10Z"}
 {"bead": "mok-adu", "head": "f7dde0eaa7c1c897fe1cc7b5d711952575dd7301", "kind": "reflect-deferred", "packet": ".tmp/reflect-20261212-174416-24998.md", "start": "f7dde0eaa7c1c897fe1cc7b5d711952575dd7301", "ts": "2026-12-12T23:44:16Z"}
+{"bead": "mok-zav", "head": "34846decc082b38a0c1e4bd98b85d7ead6f23639", "kind": "reflect-deferred", "packet": ".tmp/reflect-20261213-231934-99146.md", "start": "34846decc082b38a0c1e4bd98b85d7ead6f23639", "ts": "2026-12-14T05:19:34Z"}

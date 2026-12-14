@@ -272,4 +272,23 @@ final class AgentHandlerTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - Ambiguous person
+
+    func testAmbiguousPersonMapsToCandidateNamesOnePerLine() {
+        let mapped = AgentHandler.failure(
+            for: MessagesError.ambiguousPerson(candidates: ["Sam Rivera", "Samantha"]))
+        XCTAssertEqual(mapped.code, .ambiguousPerson)
+        XCTAssertEqual(mapped.message, "Sam Rivera\nSamantha")
+    }
+
+    func testAmbiguousPersonLinesHeaderThenIndentedNames() {
+        XCTAssertEqual(
+            ambiguousPersonLines(query: "Sam", candidates: "Sam Rivera\nSamantha"),
+            [
+                "moki-imessage: \"Sam\" matches several contacts — use a fuller name:",
+                "  Sam Rivera",
+                "  Samantha",
+            ])
+    }
 }

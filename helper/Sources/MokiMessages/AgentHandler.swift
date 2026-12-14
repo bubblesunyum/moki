@@ -151,7 +151,7 @@ public struct AgentHandler: Sendable {
                         contactCount: loaded?.count,
                         openedImmutable: false,
                         version: version))
-                case .sqlite:
+                case .sqlite, .ambiguousPerson:
                     break
                 }
             }
@@ -163,14 +163,19 @@ public struct AgentHandler: Sendable {
 
     /// Fixed-string mapping: sqlite details can echo SQL carrying the
     /// caller's keyword, so anything beyond denial/absence is "internal
-    /// error" with no detail.
-    private static func failure(for error: Error) -> AgentFailure {
+    /// error". Every failure carries no detail except ambiguousPerson, which
+    /// carries contact display names only (one per line), never handles.
+    static func failure(for error: Error) -> AgentFailure {
         if let messagesError = error as? MessagesError {
             switch messagesError {
             case .accessDenied:
                 return AgentFailure(code: .accessDenied, message: "access denied")
             case .notFound:
                 return AgentFailure(code: .notFound, message: "not found")
+            case .ambiguousPerson(let candidates):
+                // Candidate display names only, one per line; never handles.
+                return AgentFailure(
+                    code: .ambiguousPerson, message: candidates.joined(separator: "\n"))
             case .sqlite:
                 break
             }

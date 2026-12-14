@@ -127,6 +127,19 @@ final class ChatDatabaseTests: XCTestCase {
         XCTAssertEqual(try peopleDB.search(MessageQuery(person: "sal@example.com")).map(\.id), [2])
     }
 
+    func testPersonSplitAcrossCardsFindsPhoneAndEmailThreads() throws {
+        let person = try Fixtures.makePersonSearchDB()
+        addTeardownBlock { try? FileManager.default.removeItem(at: person.dir) }
+        // One person, two cards: the phone thread (1) and the email thread (2).
+        let split = ContactBook(contacts: [
+            Contact(name: "Rameen Chahine", handles: ["+10000000001"]),
+            Contact(name: "Rameen", handles: ["sal@example.com"]),
+        ])
+        let peopleDB = try ChatDatabase(url: person.dbURL, contacts: split)
+        XCTAssertEqual(try peopleDB.search(MessageQuery(person: "Rameen")).map(\.id), [2, 1])
+        XCTAssertEqual(try peopleDB.search(MessageQuery(person: "Rameen Chahine")).map(\.id), [2, 1])
+    }
+
     func testPersonNameDoesNotMatchPhoneDigits() throws {
         // "Channel 4" is a name query (not all digits); its lone digit must
         // not fall back to matching every phone handle.
@@ -139,16 +152,20 @@ final class ChatDatabaseTests: XCTestCase {
         let scalesDB = try ChatDatabase(url: scales.dbURL, contacts: .empty)
         // Both rows are inside [300, 500): seconds-scale at offset 400 and
         // nanoseconds-scale at offset 350. The seconds row proves the
-        // normalized bound; without it the old SQL would return only [2].
+        // two-scale bound; a nanoseconds-only bound would return only [2].
         let bounded = try scalesDB.search(MessageQuery(
             since: Fixtures.date(offset: 300), until: Fixtures.date(offset: 500)))
-        XCTAssertEqual(bounded.map(\.id), [1, 2])
+        XCTAssertEqual(Set(bounded.map(\.id)), [1, 2])
+        XCTAssertEqual(bounded.first { $0.id == 1 }?.date, Fixtures.date(offset: 400))
         // A bound that excludes the seconds row still finds the nano row.
         let narrow = try scalesDB.search(MessageQuery(
             since: Fixtures.date(offset: 300), until: Fixtures.date(offset: 360)))
         XCTAssertEqual(narrow.map(\.id), [2])
-        // Across scales, newest-first is still [seconds@400, nanos@350].
-        XCTAssertEqual(try scalesDB.search(MessageQuery()).map(\.id), [1, 2])
+        // Ordering is by the raw value so the date index serves it: every
+        // seconds-scale row sorts below every nanosecond row. Real seconds
+        // rows are all pre-2017, so that is newest-first in practice; this
+        // fixture's seconds row is artificially newer, and comes second.
+        XCTAssertEqual(try scalesDB.search(MessageQuery()).map(\.id), [2, 1])
     }
 
     func testAccessDeniedClassification() {

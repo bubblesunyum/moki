@@ -60,7 +60,7 @@ enum Fixtures {
                                   is_from_me INTEGER, service TEXT,
                                   associated_message_type INTEGER, cache_has_attachments INTEGER)
             """)
-        try exec(db, "CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER)")
+        try exec(db, "CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER, message_date INTEGER DEFAULT 0)")
         try exec(db, "CREATE TABLE chat_handle_join (chat_id INTEGER, handle_id INTEGER)")
         try exec(db, "CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER)")
 
@@ -106,6 +106,7 @@ enum Fixtures {
         }
         try run(db, "INSERT INTO message_attachment_join (message_id, attachment_id) VALUES (?, ?)",
                 [.integer(1), .integer(1)])
+        try syncMessageDates(db)
         return ChatFixture(dir: dir, dbURL: url)
     }
 
@@ -127,7 +128,7 @@ enum Fixtures {
                                   is_from_me INTEGER, service TEXT,
                                   associated_message_type INTEGER, cache_has_attachments INTEGER)
             """)
-        try exec(db, "CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER)")
+        try exec(db, "CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER, message_date INTEGER DEFAULT 0)")
         try exec(db, "CREATE TABLE chat_handle_join (chat_id INTEGER, handle_id INTEGER)")
         try run(db, "INSERT INTO handle (ROWID, id, service) VALUES (?, ?, ?)",
                 [.integer(1), .text("+10000000001"), .text("iMessage")])
@@ -149,12 +150,14 @@ enum Fixtures {
                 [.integer(1), .integer(1)])
         try run(db, "INSERT INTO chat_message_join (chat_id, message_id) VALUES (?, ?)",
                 [.integer(2), .integer(2)])
+        try syncMessageDates(db)
         return ChatFixture(dir: dir, dbURL: url)
     }
 
     /// Messages on both date scales: id 1 stored seconds-scale at
     /// `date(offset: 400)`, id 2 stored nanoseconds-scale at
-    /// `date(offset: 350)`. Newest-first must be [1, 2] once normalized.
+    /// `date(offset: 350)`. Search orders by the raw value, so this
+    /// (unrealistically newer) seconds row sorts last.
     static func makeSecondsScaleDB() throws -> ChatFixture {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("MokiMessagesTests-\(UUID().uuidString)", isDirectory: true)
@@ -170,7 +173,7 @@ enum Fixtures {
                                   is_from_me INTEGER, service TEXT,
                                   associated_message_type INTEGER, cache_has_attachments INTEGER)
             """)
-        try exec(db, "CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER)")
+        try exec(db, "CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER, message_date INTEGER DEFAULT 0)")
         try exec(db, "CREATE TABLE chat_handle_join (chat_id INTEGER, handle_id INTEGER)")
         try run(db, "INSERT INTO handle (ROWID, id, service) VALUES (?, ?, ?)",
                 [.integer(1), .text("+10000000001"), .text("iMessage")])
@@ -192,6 +195,7 @@ enum Fixtures {
                 [.integer(1), .integer(1)])
         try run(db, "INSERT INTO chat_message_join (chat_id, message_id) VALUES (?, ?)",
                 [.integer(1), .integer(2)])
+        try syncMessageDates(db)
         return ChatFixture(dir: dir, dbURL: url)
     }
 
@@ -239,6 +243,14 @@ enum Fixtures {
 
     // MARK: - Writable sqlite helpers (tests only)
 
+    /// chat.db mirrors `message.date` into `chat_message_join.message_date`.
+    static func syncMessageDates(_ db: OpaquePointer) throws {
+        try exec(db, """
+            UPDATE chat_message_join
+            SET message_date = (SELECT date FROM message WHERE message.ROWID = chat_message_join.message_id)
+            """)
+    }
+
     static func openWritable(at url: URL) throws -> OpaquePointer {
         var db: OpaquePointer?
         let rc: Int32 = url.path.withCString { sqlite3_open($0, &db) }
@@ -261,13 +273,38 @@ enum Fixtures {
     }
 
     static func run(_ db: OpaquePointer, _ sql: String, _ params: [SQLite.Value] = []) throws {
+        let stmt = try prepare(db, sql, params)
+        defer { _ = sqlite3_finalize(stmt) }
+        let rc = sqlite3_step(stmt)
+        guard rc == SQLITE_DONE || rc == SQLITE_ROW else { throw fixtureError(db, "step failed: \(sql)") }
+    }
+
+    /// Runs a read to completion on its own read-only connection and
+    /// returns the VM steps it took: a deterministic measure of how much
+    /// of an index the query walked.
+    static func vmSteps(at url: URL, _ sql: String, _ params: [SQLite.Value]) throws -> Int32 {
+        var db: OpaquePointer?
+        let rc: Int32 = url.path.withCString { sqlite3_open_v2($0, &db, SQLITE_OPEN_READONLY, nil) }
+        guard rc == SQLITE_OK, let db else {
+            throw NSError(domain: "Fixtures", code: Int(rc),
+                          userInfo: [NSLocalizedDescriptionKey: "could not open fixture db"])
+        }
+        defer { _ = sqlite3_close(db) }
+        let stmt = try prepare(db, sql, params)
+        defer { _ = sqlite3_finalize(stmt) }
+        while sqlite3_step(stmt) == SQLITE_ROW {}
+        return sqlite3_stmt_status(stmt, SQLITE_STMTSTATUS_VM_STEP, 0)
+    }
+
+    private static func prepare(
+        _ db: OpaquePointer, _ sql: String, _ params: [SQLite.Value]
+    ) throws -> OpaquePointer {
         var stmt: OpaquePointer?
         guard sql.withCString({ sqlite3_prepare_v2(db, $0, -1, &stmt, nil) }) == SQLITE_OK,
               let stmt
         else {
             throw fixtureError(db, "prepare failed: \(sql)")
         }
-        defer { _ = sqlite3_finalize(stmt) }
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
         for (offset, param) in params.enumerated() {
             let index = Int32(offset + 1)
@@ -286,10 +323,12 @@ enum Fixtures {
                     sqlite3_bind_blob(stmt, index, $0.baseAddress, Int32($0.count), transient)
                 }
             }
-            guard rc == SQLITE_OK else { throw fixtureError(db, "bind failed") }
+            guard rc == SQLITE_OK else {
+                _ = sqlite3_finalize(stmt)
+                throw fixtureError(db, "bind failed")
+            }
         }
-        let rc = sqlite3_step(stmt)
-        guard rc == SQLITE_DONE || rc == SQLITE_ROW else { throw fixtureError(db, "step failed: \(sql)") }
+        return stmt
     }
 
     private static func insertMessage(

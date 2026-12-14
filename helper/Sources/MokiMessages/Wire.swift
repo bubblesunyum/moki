@@ -91,6 +91,7 @@ public struct AgentFailure: Error, Sendable, Equatable, Codable {
         case notFound = "not_found"
         case badRequest = "bad_request"
         case clientRejected = "client_rejected" // peer failed the uid/code-signing check
+        case ambiguousPerson = "ambiguous_person" // message: candidate names, one per line
         case `internal`
     }
     public var code: Code

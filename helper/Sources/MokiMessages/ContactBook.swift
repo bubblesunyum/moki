@@ -24,24 +24,54 @@ public struct ContactBook: Sendable {
             .appendingPathComponent("Library/Application Support/AddressBook")
     ]
 
+    /// Ambiguity names at most this many people, so the stderr list stays short.
+    static let maxAmbiguousCandidates = 10
+
+    /// How well a contact matches a person query; lower is better.
+    private enum MatchTier: Int, CaseIterable, Comparable {
+        /// The full name equals the query.
+        case fullName
+        /// Every query token prefixes a word of the full name.
+        case fullNamePrefix
+        /// Every query token prefixes a word of the full name, nickname or organization.
+        case nicknameOrOrganization
+
+        static func < (lhs: MatchTier, rhs: MatchTier) -> Bool { lhs.rawValue < rhs.rawValue }
+    }
+
     private struct Entry: Sendable {
         var contact: Contact
-        /// Full name, nickname, and organization — all searchable, even when
-        /// only one of them became the display name.
-        var searchTerms: [String]
+        /// Normalised words of first and last name; empty when the display
+        /// name came from the nickname or organization.
+        var fullWords: [String]
+        /// Normalised words of nickname and organization — a last resort.
+        var otherWords: [String]
+        /// Normalised display name: the same person in two books shares it.
+        var nameKey: String
+
+        init(contact: Contact, fullName: String, otherTerms: [String]) {
+            self.contact = contact
+            self.fullWords = ContactBook.words(ContactBook.normalized(fullName))
+            self.otherWords = otherTerms.flatMap { ContactBook.words(ContactBook.normalized($0)) }
+            self.nameKey = ContactBook.normalized(contact.name)
+        }
     }
 
     private let entries: [Entry]
+    /// Every distinct normalised full name in the book, as words.
+    private let fullNames: [[String]]
     private let phoneIndex: [String: String]
     private let emailIndex: [String: String]
     private let exactIndex: [String: String]
 
     public init(contacts: [Contact]) {
-        self.init(entries: contacts.map { Entry(contact: $0, searchTerms: [$0.name]) })
+        self.init(entries: contacts.map { Entry(contact: $0, fullName: $0.name, otherTerms: []) })
     }
 
     private init(entries: [Entry]) {
         self.entries = entries
+        var seenNames = Set<[String]>()
+        self.fullNames = entries.map(\.fullWords).filter { !$0.isEmpty && seenNames.insert($0).inserted }
         var phones: [String: String] = [:]
         var emails: [String: String] = [:]
         var exact: [String: String] = [:]
@@ -91,28 +121,120 @@ public struct ContactBook: Sendable {
         return exactIndex[trimmed.lowercased()]
     }
 
-    /// Handles of every contact where each whitespace-separated query token
-    /// is a case- and diacritic-insensitive prefix of some word in the full
-    /// name, nickname, or organization. "Al" matches "Al Green" and "Alice"
-    /// but not "Sal Patel"; "sam riv" matches "Sam Rivera".
+    /// Handles of every contact the name matches, in every tier, best first
+    /// — for listing (what the contacts command shows), not for picking one
+    /// person; `resolve(person:)` does that. "Al" matches "Al Green" and
+    /// "Alice" but not "Sal Patel"; "sam riv" matches "Sam Rivera".
     public func handles(matching name: String) -> [String] {
-        let tokens = name.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !tokens.isEmpty else { return [] }
-        var out: [String] = []
-        for entry in entries {
-            let words = entry.searchTerms.flatMap {
-                $0.split(whereSeparator: \.isWhitespace).map(String.init)
-            }
-            guard !words.isEmpty else { continue }
-            let matches = tokens.allSatisfy { token in
-                words.contains {
-                    $0.range(of: token,
-                             options: [.caseInsensitive, .diacriticInsensitive, .anchored]) != nil
-                }
-            }
-            if matches { out.append(contentsOf: entry.contact.handles) }
+        let found = matches(for: name)
+        return MatchTier.allCases.flatMap { tier in
+            found.filter { $0.tier == tier }.flatMap { entries[$0.index].contact.handles }
         }
-        return out
+    }
+
+    /// The cards a person name refers to. The best non-empty `MatchTier`
+    /// picks the person; matching ignores case, diacritics and extra
+    /// whitespace. Cards whose names normalise alike, or that are linked
+    /// by `canonicalName` ("Rameen" on one card, "Rameen Chahine" on
+    /// another), are one person, and every such card in the book joins the
+    /// result whatever tier it matched in, so a person split across address
+    /// books keeps all their handles. Several people in the winning tier
+    /// throw `MessagesError.ambiguousPerson`, one display name each.
+    public func resolve(person: String) throws -> [Contact] {
+        let found = matches(for: person)
+        guard let best = found.map(\.tier).min() else { return [] }
+        var people: [[String]: [Int]] = [:]
+        var canonical: [String: [String]] = [:]
+        for match in found where match.tier == best {
+            let entry = entries[match.index]
+            let key = canonical[entry.nameKey] ?? personKey(entry)
+            canonical[entry.nameKey] = key
+            people[key, default: []].append(match.index)
+        }
+        guard people.count == 1, let (key, winners) = people.first else {
+            // One display name per person: its fullest card's.
+            let names = people.values.compactMap { indices in
+                indices.map { entries[$0] }.max { $0.fullWords.count < $1.fullWords.count }?.contact.name
+            }
+            // Sorted as folded, so "José" sits beside "Jose", not after "Josh".
+            let sorted = names.sorted { (Self.normalized($0), $0) < (Self.normalized($1), $1) }
+            throw MessagesError.ambiguousPerson(
+                candidates: Array(sorted.prefix(Self.maxAmbiguousCandidates)))
+        }
+        let winnerSet = Set(winners)
+        return entries.indices.filter { index in
+            if winnerSet.contains(index) { return true }
+            let entry = entries[index]
+            // Cheap prefilter: a linked card's name fits inside the key.
+            return !entry.fullWords.isEmpty
+                && Self.isNameSubset(entry.fullWords, of: key)
+                && personKey(entry) == key
+        }.map { entries[$0].contact }
+    }
+
+    /// Indices of every matching entry with its tier, in book order.
+    private func matches(for name: String) -> [(index: Int, tier: MatchTier)] {
+        let tokens = Self.words(Self.normalized(name))
+        guard !tokens.isEmpty else { return [] }
+        return entries.indices.compactMap { index in
+            Self.tier(of: entries[index], tokens: tokens).map { (index, $0) }
+        }
+    }
+
+    private static func tier(of entry: Entry, tokens: [String]) -> MatchTier? {
+        if !entry.fullWords.isEmpty, entry.fullWords == tokens { return .fullName }
+        if prefixesAll(tokens, in: entry.fullWords) { return .fullNamePrefix }
+        if prefixesAll(tokens, in: entry.fullWords + entry.otherWords) { return .nicknameOrOrganization }
+        return nil
+    }
+
+    /// Every token starts some word.
+    private static func prefixesAll(_ tokens: [String], in words: [String]) -> Bool {
+        tokens.allSatisfy { token in words.contains { $0.hasPrefix(token) } }
+    }
+
+    /// Which person a card belongs to: its canonical full name, or its
+    /// normalised display name when it has no first or last name.
+    private func personKey(_ entry: Entry) -> [String] {
+        entry.fullWords.isEmpty ? Self.words(entry.nameKey) : canonicalName(entry.fullWords)
+    }
+
+    /// The fullest name in the book that `words` can only mean. Every other
+    /// full name `words` is a prefix-compatible subset of ("Rameen" of
+    /// "Rameen Chahine") is a candidate; when the candidates all nest in one
+    /// of them, that one is the person, otherwise (a "Rameen Smith" too) the
+    /// name is ambiguous and stays itself.
+    private func canonicalName(_ words: [String]) -> [String] {
+        let fuller = fullNames.filter { $0 != words && Self.isNameSubset(words, of: $0) }
+        let top = fuller.first { candidate in fuller.allSatisfy { Self.isNameSubset($0, of: candidate) } }
+        return top ?? words
+    }
+
+    /// Each word of `small` prefixes a distinct word of `large`.
+    /// Whether every word of `small` is a whole word of `large`, or a
+    /// one-letter initial of one ("J Smith" ⊂ "John Smith"). Whole words, not
+    /// prefixes: "Smith" must not link to "Smithson", nor "Al" to "Alice".
+    private static func isNameSubset(_ small: [String], of large: [String]) -> Bool {
+        guard small.count <= large.count else { return false }
+        var remaining = large
+        // Whole words first, so an initial cannot take the word a full word needs.
+        for token in small.sorted(by: { $0.count > $1.count }) {
+            let match = remaining.firstIndex(of: token)
+                ?? (token.count == 1 ? remaining.firstIndex(where: { $0.hasPrefix(token) }) : nil)
+            guard let match else { return false }
+            remaining.remove(at: match)
+        }
+        return true
+    }
+
+    /// Lowercased, diacritic-free, single-spaced.
+    private static func normalized(_ string: String) -> String {
+        words(string.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil))
+            .joined(separator: " ")
+    }
+
+    private static func words(_ string: String) -> [String] {
+        string.split(whereSeparator: \.isWhitespace).map(String.init)
     }
 
     /// Digits of a phone-like handle, or nil when it has none.
@@ -213,9 +335,10 @@ public struct ContactBook: Sendable {
                 let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { handles.append(trimmed) }
             }
-            var terms = [fullName, nickname, organization].filter { !$0.isEmpty }
-            if terms.isEmpty { terms = [name] }
-            entries.append(Entry(contact: Contact(name: name, handles: handles), searchTerms: terms))
+            entries.append(Entry(
+                contact: Contact(name: name, handles: handles),
+                fullName: fullName,
+                otherTerms: [nickname, organization]))
         }
     }
 

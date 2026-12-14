@@ -57,6 +57,8 @@ The binary lands at `helper/.build/release/moki-imessage`.
 
 ## Examples
 
+`--person` picks one contact: an exact full name first, then first- or last-name prefixes, then nickname or organization; if one person is stored on several contact cards, their cards are combined; if several different people match it fails and lists their names so you can use a fuller name. `contacts NAME` lists every match, best first.
+
 ```sh
 # Newest 50 messages with Sam, shown oldest first
 moki-imessage search --person Sam

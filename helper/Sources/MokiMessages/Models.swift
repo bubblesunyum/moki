@@ -77,4 +77,7 @@ public enum MessagesError: Error, Equatable, Sendable {
     case accessDenied(path: String)
     case notFound(path: String)
     case sqlite(code: Int32, message: String)
+    /// A name query matched more than one contact at its best match tier;
+    /// the caller should ask with a fuller name. Names only, never handles.
+    case ambiguousPerson(candidates: [String])
 }
