@@ -62,6 +62,8 @@ public enum Subcommand: Sendable, Equatable {
     case doctor
     case profile(SearchOptions, plans: Bool)
     case save(AttachmentSaveOptions)
+    /// Serve the read-only MCP tools over stdio (see MokiMessagesMCP).
+    case mcp
 }
 
 public struct ParsedCommand: Sendable, Equatable {
@@ -85,9 +87,9 @@ public enum ParseError: Error, Equatable {
     public var message: String {
         switch self {
         case .noCommand:
-            return "no command given (expected search, chats, contacts, doctor, profile, or save)."
+            return "no command given (expected search, chats, contacts, doctor, profile, save, or mcp)."
         case .unknownCommand(let s):
-            return "unknown command \"\(s)\" (expected search, chats, contacts, doctor, profile, or save)."
+            return "unknown command \"\(s)\" (expected search, chats, contacts, doctor, profile, save, or mcp)."
         case .unknownFlag(let s):
             return "unknown flag \"\(s)\"."
         case .missingValue(let s):
@@ -145,6 +147,9 @@ public func parseArguments(_ argv: [String], calendar: Calendar = .current) thro
     case "doctor":
         if let extra = args.first { throw ParseError.unexpectedArgument(extra) }
         return ParsedCommand(globals: globals, command: .doctor)
+    case "mcp":
+        if let extra = args.first { throw ParseError.unexpectedArgument(extra) }
+        return ParsedCommand(globals: globals, command: .mcp)
     case "profile":
         var plans = false
         var searchArgs: [String] = []
@@ -336,7 +341,9 @@ public func agentRequest(for command: Subcommand) -> AgentRequest? {
         return .status
     case .profile(let options, _):
         return .profile(messageQuery(from: options))
-    case .save:
+    case .save, .mcp:
+        // `save` fetches chunks itself; `mcp` builds one request per tool
+        // call (see MCPServer) — neither is a single fixed request.
         return nil
     }
 }
@@ -360,74 +367,8 @@ public func clientRejectedMessage() -> String {
 
 // MARK: - Formatting (pure)
 
-/// One search hit on one line. dateString is the message date rendered
-/// in the local time zone ("yyyy-MM-dd HH:mm").
-public func formatMessageLine(_ record: MessageRecord, dateString: String) -> String {
-    let flat = record.text.components(separatedBy: .newlines).joined(separator: " ⏎ ")
-    let body: String
-    if flat.isEmpty {
-        if record.attachmentCount == 0 {
-            body = ""
-        } else if record.attachmentCount == 1 {
-            body = "[attachment]"
-        } else {
-            body = "[\(record.attachmentCount) attachments]"
-        }
-    } else if record.attachmentCount == 1 {
-        body = "\(flat) [1 attachment]"
-    } else if record.attachmentCount > 1 {
-        body = "\(flat) [\(record.attachmentCount) attachments]"
-    } else {
-        body = flat
-    }
-    let header: String
-    if record.isGroup {
-        header = "\(record.sender) in \"\(record.chat ?? "group")\":"
-    } else if record.isFromMe {
-        header = "me → \(record.chat ?? record.handle ?? record.sender):"
-    } else {
-        header = "\(record.sender) → me:"
-    }
-    if body.isEmpty { return "\(dateString)  \(header)" }
-    return "\(dateString)  \(header) \(body)"
-}
-
-public func formatCount(_ count: Int) -> String {
-    let formatter = NumberFormatter()
-    formatter.numberStyle = .decimal
-    formatter.locale = .current
-    formatter.usesGroupingSeparator = true
-    let grouped = formatter.string(from: NSNumber(value: count)) ?? "\(count)"
-    return "\(grouped) \(count == 1 ? "msg" : "msgs")"
-}
-
-/// One chat on one line. dateString is the last-message date ("yyyy-MM-dd").
-public func formatChatLine(_ chat: ChatSummary, dateString: String) -> String {
-    let kind: String
-    if chat.isGroup {
-        let n = chat.participants.count
-        kind = "(group, \(n) \(n == 1 ? "person" : "people"))"
-    } else {
-        kind = "(DM)"
-    }
-    return "\(dateString)  \(chat.name) \(kind) · \(formatCount(chat.messageCount))"
-}
-
-/// One line per handle ("Name <handle>"); a match with no handles prints
-/// just the name.
-public func formatContactLines(_ matches: [ContactMatch]) -> [String] {
-    var lines: [String] = []
-    for match in matches {
-        if match.handles.isEmpty {
-            lines.append(match.name)
-        } else {
-            for handle in match.handles {
-                lines.append("\(match.name) <\(handle)>")
-            }
-        }
-    }
-    return lines
-}
+// Message, chat, contact and attachment lines live in MokiMessages
+// (MessageFormatting.swift), shared with the MCP server.
 
 /// Doctor detail lines from an agent status report. The agent-reachability
 /// line is transport-dependent and printed by the caller.
@@ -617,6 +558,12 @@ public let usageText: String = """
         names or handles. Over the socket the first line compares the CLI's
         round trip with the agent's own time. --plans adds each shown arm's
         query plan; --json prints {"roundTripMilliseconds", "profile"}.
+      mcp
+        Serve read-only MCP tools (search_messages, list_chats,
+        find_contact, view_attachment) as newline-delimited JSON-RPC 2.0
+        over stdin/stdout, until EOF. No port, no network, no writes;
+        `save` is not exposed. This is the mode the packaged desktop
+        extension runs.
 
     Global options:
       --db PATH            Answer in-process from PATH as chat.db (fixtures

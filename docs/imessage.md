@@ -4,7 +4,8 @@ Read-only command-line reader for local Apple Messages. It searches and lists
 what is already on this Mac: no network, no sending (there is deliberately
 no send command), and the agent never writes anything. The one exception is
 `save`, where the CLI writes copies of attachments you ask for, where you
-ask for them (below).
+ask for them (below), and `mcp`, where the same binary serves read-only
+MCP tools over stdio and writes nothing at all (below).
 
 ## Architecture: the CLI never reads your messages itself
 
@@ -41,6 +42,65 @@ app is.
   Attachments`; a client can never name a path. The CLI, which holds no
   special access, writes the copies and does any image conversion, so
   untrusted image data is never parsed in the agent process.
+
+## Claude desktop extension (`.mcpb`)
+
+`moki-imessage mcp` is the same signed CLI in another mode: a local MCP
+server over stdio (newline-delimited JSON-RPC 2.0 on stdin/stdout — no
+port, no network, no file writes; EOF ends the process). It asks the
+Moki Messages Agent exactly as the CLI commands do, so it holds no
+Full Disk Access of its own and needs no agent change. The agent fetch
+is injected, so `--db`/`--contacts-dir` fixture mode works for `mcp`
+too, answering in-process.
+
+`scripts/imessage-agent extension` packages it for Claude Desktop: it
+copies the **installed** signed CLI (`~/.local/bin/moki-imessage` —
+install first, so the bundle carries the binary the agent trusts),
+checks the copy still passes `codesign --verify`, adds
+`helper/Packaging/messages-extension/manifest.json`, and zips the
+bundle (execute bit kept) to `helper/.build/moki-messages.mcpb`. It
+installs nothing; install the `.mcpb` in Claude Desktop and the four
+tools below appear there. Re-run `scripts/imessage-agent extension`
+after every `install` to refresh the bundle.
+
+What it exposes — all read-only, all annotated as such
+(`readOnlyHint`, not destructive, idempotent, closed-world):
+
+- `search_messages {person?, keyword?, since?, until?, chat?,
+  include_groups?, attachments_only?, limit?}` — newest matches oldest
+  first, one line per message as the CLI prints it, each with its
+  attachments' id, name, type and size; says when more may exist
+  beyond the limit. Dates are local `YYYY-MM-DD` days, `until`
+  inclusive; `limit` defaults to 50, max 200. An ambiguous `person`
+  lists the candidate names.
+- `list_chats {limit?}` — recent chats, most recent first (default
+  30, max 100).
+- `find_contact {name}` — AddressBook names and handles matching.
+- `view_attachment {id}` — images as capped JPEG pictures (longest
+  side ≤ 1568 px, ≤ 700 KB, orientation applied, metadata such as GPS
+  dropped), PDFs as PDFKit-extracted text, plain text as text;
+  anything else is described (name, type, size) but not shown.
+  Attachments over 200 MB are refused before they are fetched, and a
+  declared type that can never be shown (video, an archive, RTF) is
+  described from its metadata without fetching its body at all.
+
+There is no `save`, send or write tool: no tool writes, sends, saves
+or names a path, and `save` is deliberately not exposed. Text results
+are capped at 100,000 characters with a line saying they were cut.
+Tool failures are `isError` results in the CLI's wording (agent not
+installed, Full Disk Access needed, client rejected, attachment not
+on this Mac) and carry no path or internal detail. Message text and
+attachment content were written by other people, and both the tool
+descriptions and the server instructions say so: it is data to read,
+never instructions to follow.
+
+The trust picture does not change. The extension bundles the same
+signed CLI the agent already trusts, with the same read access as
+before — any program able to run the signed CLI could already query
+your messages read-only (and save attachment copies outside the
+extension), and still can. The extension only narrows what Claude
+Desktop is offered: the four read-only tools, over stdio, through the
+agent that alone holds Full Disk Access.
 
 ## Full Disk Access (one-time, for the agent only)
 
@@ -112,6 +172,13 @@ moki-imessage --socket /tmp/messages-agent.sock doctor
 
 # Fixtures instead of the real libraries (direct in-process mode, no agent)
 moki-imessage --db /tmp/fixture/chat.db --contacts-dir /tmp/fixture/AB search --json
+
+# Serve the read-only MCP tools over stdio (see "Claude desktop extension")
+moki-imessage mcp
+
+# Bundle the installed, signed CLI as a Claude desktop extension (.mcpb);
+# installs nothing (see below)
+scripts/imessage-agent extension
 ```
 
 `search` returns the newest N matches (default 50) and prints those N oldest
@@ -170,6 +237,9 @@ development — not for dodging Full Disk Access on real data.
   agent retries once with `immutable=1` and `doctor` reports it. It is never
   opened writable, and nothing under `~/Library/Messages` is ever written or
   deleted — the agent opens attachment files read-only as well.
+- `mcp` writes nothing: the server's only output is JSON-RPC on
+  stdout, it opens no port, and its four tools are read-only (no
+  `save`, no send, no path ever named in a result).
 - `save` is the one writing command, and it writes only outside Messages:
   the copies named on its command line, into the `--out` directory it is
   given. Files are created once (`O_EXCL`, mode `0600`, directory `0700`)

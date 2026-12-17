@@ -8,6 +8,7 @@ let package = Package(
         .executable(name: "moki-helper", targets: ["moki-helper"]),
         .library(name: "MokiHelperCore", targets: ["MokiHelperCore"]),
         .library(name: "MokiMessages", targets: ["MokiMessages"]),
+        .library(name: "MokiMessagesMCP", targets: ["MokiMessagesMCP"]),
         .executable(name: "moki-imessage", targets: ["moki-imessage"]),
         .executable(name: "moki-messages-agent", targets: ["moki-messages-agent"]),
     ],
@@ -29,15 +30,21 @@ let package = Package(
             name: "MokiMessages",
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
-        .executableTarget(
-            name: "moki-imessage",
+        // The MCP server over stdio (`moki-imessage mcp`) and the image
+        // conversion `save --jpeg` shares with it. Depends on MokiMessages
+        // only — no package dependencies, no networking.
+        .target(
+            name: "MokiMessagesMCP",
             dependencies: ["MokiMessages"],
-            // `save --jpeg` only: image conversion in the CLI, never in the
-            // Full Disk Access agent process.
             linkerSettings: [
                 .linkedFramework("ImageIO"),
+                .linkedFramework("PDFKit"),
                 .linkedFramework("UniformTypeIdentifiers"),
             ]
+        ),
+        .executableTarget(
+            name: "moki-imessage",
+            dependencies: ["MokiMessages", "MokiMessagesMCP"]
         ),
         // The only process that ever holds Full Disk Access: launchd starts it
         // on demand from its socket; it answers read-only queries and exits.
@@ -48,7 +55,16 @@ let package = Package(
         ),
         .testTarget(
             name: "MokiMessagesTests",
-            dependencies: ["MokiMessages"]
+            dependencies: [
+                "MokiMessages",
+                // The MCP tests live here (not a separate target) so they
+                // reuse the Fixtures helpers the attachment tests built.
+                "MokiMessagesMCP",
+            ],
+            linkerSettings: [
+                .linkedFramework("PDFKit"),
+                .linkedFramework("ImageIO"),
+            ]
         ),
         .testTarget(
             name: "MokiHelperCoreTests",

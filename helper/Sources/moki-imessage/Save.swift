@@ -1,5 +1,6 @@
 import Foundation
 import MokiMessages
+import MokiMessagesMCP
 
 // `save ID... --out DIR [--jpeg]`: the one command that writes files —
 // copies of attachments the user named, into a folder the user named.
@@ -80,36 +81,30 @@ private func ensureOutputDirectory(_ url: URL) throws {
 
 /// Fetches one attachment chunk by chunk into a sink and finishes it,
 /// returning the saved file's URL. Any failure discards the sink — which
-/// unlinks only the partial file this call created.
+/// unlinks only the partial file this call created. The chunk loop is
+/// the shared `forEachAttachmentChunk` (MokiMessages), also used by the
+/// MCP server's `view_attachment`; only the sink choice and the file
+/// finishing stay here.
 private func saveAttachment(
     id: Int64, globals: GlobalOptions, outURL: URL, jpeg: Bool
 ) throws -> URL {
     var sink: AttachmentFileSink?
+    var info: AttachmentInfo?
     do {
-        var info: AttachmentInfo?
-        var totalBytes: Int64 = 0
-        var written: Int64 = 0
-        var offset: Int64 = 0
-        while true {
-            let chunk = try fetchChunk(
-                globals: globals, id: id, offset: offset, length: saveChunkLength)
-            if info == nil {
-                info = chunk.info
-                totalBytes = chunk.info.byteCount
-                sink = try makeSink(info: chunk.info, id: id, outURL: outURL, jpeg: jpeg)
-            }
-            guard chunk.info.byteCount == totalBytes, chunk.offset == offset else {
-                throw SaveError.message("attachment changed size while saving")
-            }
-            try sink?.append(chunk.data)
-            written += Int64(chunk.data.count)
-            if chunk.data.isEmpty { break }
-            offset += Int64(chunk.data.count)
-            if offset > totalBytes {
-                throw SaveError.message("attachment changed size while saving")
-            }
-        }
-        guard let collectedSink = sink, written == totalBytes else {
+        let written = try forEachAttachmentChunk(
+            id: id,
+            chunkLength: saveChunkLength,
+            fetch: { chunkID, offset, length in
+                try fetchChunk(globals: globals, id: chunkID, offset: offset, length: length)
+            },
+            onChunk: { chunkInfo, chunkData in
+                if sink == nil {
+                    info = chunkInfo
+                    sink = try makeSink(info: chunkInfo, id: id, outURL: outURL, jpeg: jpeg)
+                }
+                try sink?.append(chunkData)
+            })
+        guard let collectedSink = sink, written == info?.byteCount else {
             throw SaveError.message("attachment changed size while saving")
         }
         if let collected = collectedSink.collected {
@@ -141,6 +136,9 @@ private func saveAttachment(
     } catch let error as AttachmentFileSink.SinkError {
         sink?.discard()
         throw SaveError.message(sinkErrorText(error))
+    } catch is AttachmentFetchError {
+        sink?.discard()
+        throw SaveError.message("attachment changed size while saving")
     } catch {
         sink?.discard()
         throw error

@@ -80,19 +80,31 @@ public struct AttachmentInfo: Sendable, Equatable, Codable {
         self.byteCount = byteCount; self.isAvailable = isAvailable
     }
 
-    /// The display name for a database row: transfer_name when it is not
-    /// blank, else the last path component of filename, else the fallback.
+    /// The display name for a database row: the last component of
+    /// transfer_name, else the last path component of filename, else
+    /// the fallback. A transfer_name is sender-controlled and must
+    /// never surface as the path it may happen to hold, so only its
+    /// final component — after either separator — is ever shown.
     static func derivedName(id: Int64, transferName: String?, filename: String?) -> String {
-        if let transferName {
-            let trimmed = transferName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return trimmed }
+        if let transferName, let last = lastPathComponent(transferName) {
+            return last
         }
-        if let filename {
-            let last = (filename as NSString).lastPathComponent
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !last.isEmpty, last != ".", last != "/" { return last }
+        if let filename, let last = lastPathComponent(filename) {
+            return last
         }
         return "attachment-\(id)"
+    }
+
+    /// The last non-separator component of a would-be path, split on
+    /// both "/" and "\" (a Windows-style path in transfer_name is still
+    /// a path). Nil when nothing usable remains: blank, or only
+    /// separators, "." or "..".
+    private static func lastPathComponent(_ value: String) -> String? {
+        let parts = value.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+        guard let last = parts.last else { return nil }
+        let trimmed = String(last).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != ".", trimmed != ".." else { return nil }
+        return trimmed
     }
 }
 

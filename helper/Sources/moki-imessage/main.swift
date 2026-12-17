@@ -1,5 +1,6 @@
 import Foundation
 import MokiMessages
+import MokiMessagesMCP
 
 // Impure runner: every command builds an AgentRequest and either asks the
 // Moki Messages agent over its Unix socket (the normal path — the CLI never
@@ -42,6 +43,8 @@ func runCLI(_ argv: [String]) -> Int32 {
         return runProfile(globals: parsed.globals, options: options, plans: plans)
     case .save(let options):
         return runSave(globals: parsed.globals, options: options)
+    case .mcp:
+        return runMCP(globals: parsed.globals)
     }
 }
 
@@ -91,6 +94,27 @@ func fetchOrExit(globals: GlobalOptions, request: AgentRequest) -> AgentReply {
         eprint("moki-imessage: agent request failed")
         exit(ExitCode.error)
     }
+}
+
+/// Serves the read-only MCP tools over stdio until EOF. The fetch is
+/// `fetchThrowing` with its transport failures mapped onto
+/// `MCPFetchError` — the server turns those into tool results in the
+/// CLI's wording and never writes anything but JSON-RPC to stdout.
+/// Direct mode (--db/--contacts-dir) answers in-process, as everywhere.
+func runMCP(globals: GlobalOptions) -> Int32 {
+    let server = MCPServer(fetch: { request in
+        do {
+            return try fetchThrowing(globals: globals, request: request)
+        } catch FetchError.socket(let error) {
+            switch error {
+            case .notRunning: throw MCPFetchError.notInstalled
+            default: throw MCPFetchError.other
+            }
+        } catch {
+            throw MCPFetchError.other
+        }
+    })
+    return server.run()
 }
 
 /// The one request for a single-request command; save never reaches here

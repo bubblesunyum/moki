@@ -1,0 +1,43 @@
+{
+  "manifest_version": "0.3",
+  "name": "moki-messages",
+  "display_name": "Moki Messages",
+  "version": "0.1.0",
+  "description": "Read-only access to this Mac's iMessage history through the signed Moki Messages agent: search messages, list chats, find contacts, and view attachments. No sending, no saving, no network.",
+  "author": {
+    "name": "Moki"
+  },
+  "server": {
+    "type": "binary",
+    "entry_point": "server/moki-imessage",
+    "mcp_config": {
+      "command": "${__dirname}/server/moki-imessage",
+      "args": [
+        "mcp"
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "search_messages",
+      "description": "Search this Mac's iMessage history (read-only), oldest first, with attachment ids, names, types and sizes."
+    },
+    {
+      "name": "list_chats",
+      "description": "List recent iMessage chats on this Mac, most recent first."
+    },
+    {
+      "name": "find_contact",
+      "description": "Find AddressBook contacts matching a name, with their handles."
+    },
+    {
+      "name": "view_attachment",
+      "description": "View one attachment by id: images as pictures, PDFs and plain text as text, anything else described."
+    }
+  ],
+  "compatibility": {
+    "platforms": [
+      "darwin"
+    ]
+  }
+}

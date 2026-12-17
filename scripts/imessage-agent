@@ -26,6 +26,9 @@ PACKAGING_DIR="$ROOT/helper/Packaging/messages-agent"
 INFO_TEMPLATE="$PACKAGING_DIR/Info.plist.template"
 LAUNCH_TEMPLATE="$PACKAGING_DIR/com.moki.messages-agent.plist.template"
 LABEL="com.moki.messages-agent"
+EXTENSION_TEMPLATE_DIR="$ROOT/helper/Packaging/messages-extension"
+EXTENSION_MANIFEST_TEMPLATE="$EXTENSION_TEMPLATE_DIR/manifest.json"
+EXTENSION_OUT="$ROOT/helper/.build/moki-messages.mcpb"
 CLI_IDENTIFIER="com.moki.imessage"
 
 DRY_RUN="${MOKI_AGENT_DRY_RUN:-0}"
@@ -53,12 +56,15 @@ INSTALL_REQUIREMENT=""
 
 usage() {
   cat <<EOF
-usage: imessage-agent [--home DIR] <install|uninstall|status>
+usage: imessage-agent [--home DIR] <install|uninstall|status|extension>
 
   install    build, sign, and install Moki Messages Agent.app, the
              moki-imessage CLI, and the launchd socket job
   uninstall  unload the job and remove the app, plist, socket, and CLI
   status     report plist, job, signature, and socket state
+  extension  bundle the INSTALLED signed CLI (~/.local/bin/moki-imessage)
+             as a Claude desktop extension (.mcpb) at
+             helper/.build/moki-messages.mcpb; installs nothing
 
 options:
   --home DIR, --prefix DIR  assemble under DIR instead of \$HOME
@@ -340,6 +346,52 @@ System Settings > Privacy & Security > Full Disk Access.
 EOF
 }
 
+# extension: bundle the INSTALLED signed CLI (never a build product) with
+# the manifest template and zip it as a desktop extension. The copy is
+# re-verified with codesign before zipping: an .mcpb whose binary lost
+# its signature would be refused by the agent anyway, and failing here
+# beats failing once Claude launches it. Nothing is installed anywhere.
+cmd_extension() {
+  local staging=""
+  log_step "bundling installed CLI $CLI_BIN as a desktop extension"
+  if [ "$DRY_RUN" = "1" ]; then
+    printf '+ test -f %s (installed CLI present?)\n' "$CLI_BIN"
+    printf '+ codesign --verify --strict %s\n' "$CLI_BIN"
+    printf '+ mkdir -p <staging>/server\n'
+    printf '+ cp %s <staging>/server/moki-imessage\n' "$CLI_BIN"
+    printf '+ chmod 755 <staging>/server/moki-imessage\n'
+    printf '+ cp %s <staging>/manifest.json\n' "$EXTENSION_MANIFEST_TEMPLATE"
+    printf '+ codesign --verify --strict <staging>/server/moki-imessage\n'
+    printf '+ mkdir -p %s\n' "$(dirname "$EXTENSION_OUT")"
+    printf '+ (cd <staging> && zip -r %s manifest.json server)\n' "$EXTENSION_OUT"
+    return 0
+  fi
+  if [ ! -f "$CLI_BIN" ]; then
+    printf 'imessage-agent: no installed CLI at %s — run install first\n' "$CLI_BIN" >&2
+    exit 1
+  fi
+  codesign --verify --strict "$CLI_BIN" || {
+    printf 'imessage-agent: installed CLI %s does not pass codesign --verify\n' "$CLI_BIN" >&2
+    exit 1
+  }
+  staging="$(mktemp -d)"
+  trap 'rm -rf "$staging"' EXIT
+  mkdir -p "$staging/server"
+  cp "$CLI_BIN" "$staging/server/moki-imessage"
+  chmod 755 "$staging/server/moki-imessage"
+  cp "$EXTENSION_MANIFEST_TEMPLATE" "$staging/manifest.json"
+  codesign --verify --strict "$staging/server/moki-imessage" || {
+    printf 'imessage-agent: bundled CLI copy does not pass codesign --verify\n' >&2
+    exit 1
+  }
+  mkdir -p "$(dirname "$EXTENSION_OUT")"
+  rm -f "$EXTENSION_OUT"
+  (cd "$staging" && zip -q -r "$EXTENSION_OUT" manifest.json server)
+  rm -rf "$staging"
+  trap - EXIT
+  log_step "extension: $EXTENSION_OUT"
+}
+
 cmd_status() {
   if [ "$DRY_RUN" = "1" ]; then
     printf '+ test -f %s (plist installed?)\n' "$LAUNCH_PLIST"
@@ -399,7 +451,7 @@ main() {
         usage
         exit 0
         ;;
-      install|uninstall|status)
+      install|uninstall|status|extension)
         if [ -n "$CMD" ]; then
           printf 'imessage-agent: only one command allowed\n' >&2
           usage >&2
@@ -424,6 +476,7 @@ main() {
     install) cmd_install ;;
     uninstall) cmd_uninstall ;;
     status) cmd_status ;;
+    extension) cmd_extension ;;
   esac
 }
 

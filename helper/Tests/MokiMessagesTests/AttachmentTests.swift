@@ -166,6 +166,25 @@ final class AttachmentTests: XCTestCase {
             "Custom.jpg")
         XCTAssertEqual(
             AttachmentInfo.derivedName(id: 4, transferName: nil, filename: "/"), "attachment-4")
+        // A transfer_name holding a path surfaces only its last component,
+        // after either separator; an unusable one falls back sensibly.
+        XCTAssertEqual(
+            AttachmentInfo.derivedName(
+                id: 5, transferName: "/Users/tester/secret/photo.jpg", filename: nil),
+            "photo.jpg")
+        XCTAssertEqual(
+            AttachmentInfo.derivedName(
+                id: 6, transferName: "C:\\Users\\tester\\photo.jpg", filename: nil),
+            "photo.jpg")
+        XCTAssertEqual(
+            AttachmentInfo.derivedName(
+                id: 7, transferName: "../../etc/passwd", filename: nil), "passwd")
+        XCTAssertEqual(
+            AttachmentInfo.derivedName(
+                id: 8, transferName: "/", filename: "/a/b.png"), "b.png")
+        XCTAssertEqual(
+            AttachmentInfo.derivedName(
+                id: 9, transferName: "..", filename: nil), "attachment-9")
     }
 
     // MARK: - attachmentsOnly in every arm
