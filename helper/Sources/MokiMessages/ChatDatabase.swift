@@ -22,7 +22,12 @@ public final class ChatDatabase {
 
     /// Builds each arm's page query.
     let sql: MessageSQL
-    private let hasAttachmentJoin: Bool
+    // Attachment schema facts, read by ChatDatabase+Attachments.swift.
+    let hasAttachmentJoin: Bool
+    let hasAttachmentTable: Bool
+    let attachmentColumns: AttachmentColumns
+    /// Attachment bytes live under `<this database's directory>/Attachments`.
+    let attachmentStore: AttachmentStore
     /// Some rows store message.date in seconds (pre-2017 history).
     let hasSecondsScaleDates: Bool
 
@@ -38,7 +43,17 @@ public final class ChatDatabase {
         self.url = url
         self.contacts = contacts
         self.openedImmutable = connection.openedImmutable
+        self.attachmentStore = AttachmentStore(databaseDirectory: url.deletingLastPathComponent())
         let columns = try Self.columnNames("message", connection)
+        let attachmentColumnNames = try Self.columnNames("attachment", connection)
+        self.attachmentColumns = AttachmentColumns(
+            filename: attachmentColumnNames.contains("filename"),
+            transferName: attachmentColumnNames.contains("transfer_name"),
+            mimeType: attachmentColumnNames.contains("mime_type"),
+            uti: attachmentColumnNames.contains("uti"),
+            totalBytes: attachmentColumnNames.contains("total_bytes"))
+        self.hasAttachmentJoin = try connection.tableExists("message_attachment_join")
+        self.hasAttachmentTable = try connection.tableExists("attachment")
         self.sql = MessageSQL(
             hasAssociatedType: columns.contains("associated_message_type"),
             hasCacheAttachments: columns.contains("cache_has_attachments"),
@@ -48,8 +63,8 @@ public final class ChatDatabase {
                 SELECT 1 FROM pragma_index_list('chat_message_join') AS list,
                               pragma_index_info(list.name) AS info
                 WHERE info.seqno = 0 AND info.name = 'message_id' LIMIT 1
-                """).isEmpty)
-        self.hasAttachmentJoin = try connection.tableExists("message_attachment_join")
+                """).isEmpty,
+            hasAttachmentJoin: self.hasAttachmentJoin)
         self.hasSecondsScaleDates = try !connection.query(
             "SELECT 1 FROM message WHERE date > 0 AND date < ? LIMIT 1",
             parameters: [.integer(AppleTime.secondsThreshold)]).isEmpty
@@ -81,13 +96,15 @@ public final class ChatDatabase {
             let chatByMessage = try messageChats(for: ids)
             return (chatByMessage, try loadChats(ids: Array(Set(chatByMessage.values)), handleMap: handleMap))
         }
-        let attachmentCounts = try profiler.measure("records.attachments") { try attachmentCounts(for: ids) }
+        let loadedAttachments = try profiler.measure("records.attachments") {
+            try loadAttachments(for: ids)
+        }
 
         return profiler.measure("records.build", count: matched.count) {
             matched.map { entry in
                 buildRecord(raw: entry.raw, text: entry.text, handleMap: handleMap,
                             chatByMessage: chatByMessage, chats: chats,
-                            attachmentCounts: attachmentCounts)
+                            loadedAttachments: loadedAttachments)
             }
         }
     }
@@ -409,7 +426,7 @@ public final class ChatDatabase {
     private func buildRecord(
         raw: RawMessage, text: String, handleMap: [Int64: String],
         chatByMessage: [Int64: Int64], chats: [Int64: LoadedChat],
-        attachmentCounts: [Int64: Int]
+        loadedAttachments: LoadedAttachments
     ) -> MessageRecord {
         let handleString = (raw.handleString ?? "").isEmpty ? nil : raw.handleString
         let sender: String
@@ -424,9 +441,12 @@ public final class ChatDatabase {
             chatName = chat.name
             isGroup = chat.isGroup
         }
+        let attachments = loadedAttachments.infos[raw.id] ?? []
         let attachmentCount: Int
-        if hasAttachmentJoin {
-            attachmentCount = attachmentCounts[raw.id] ?? 0
+        if let fallbackCounts = loadedAttachments.fallbackCounts {
+            attachmentCount = fallbackCounts[raw.id] ?? 0
+        } else if hasAttachmentJoin {
+            attachmentCount = attachments.count
         } else if sql.hasCacheAttachments, (raw.cacheFlag ?? 0) != 0 {
             attachmentCount = 1
         } else {
@@ -442,6 +462,7 @@ public final class ChatDatabase {
             isGroup: isGroup,
             text: text,
             attachmentCount: attachmentCount,
+            attachments: attachments,
             service: raw.service)
     }
 
@@ -594,22 +615,6 @@ public final class ChatDatabase {
         return out
     }
 
-    private func attachmentCounts(for messageIDs: [Int64]) throws -> [Int64: Int] {
-        guard hasAttachmentJoin, !messageIDs.isEmpty else { return [:] }
-        var params: [SQLite.Value] = []
-        let rows = try db.query(
-            "SELECT message_id, COUNT(*) FROM message_attachment_join WHERE message_id IN "
-                + inPlaceholders(Set(messageIDs), into: &params)
-                + " GROUP BY message_id",
-            parameters: params)
-        var out: [Int64: Int] = [:]
-        for row in rows {
-            if let messageID = row.integer(at: 0), let count = row.integer(at: 1) {
-                out[messageID] = Int(count)
-            }
-        }
-        return out
-    }
 
     // MARK: - Schema helpers
 
@@ -694,6 +699,8 @@ struct MessageSQL {
     /// chat_message_join has an index led by message_id
     /// (chat_message_join_idx_message_id_only in the real chat.db).
     let hasJoinMessageIDIndex: Bool
+    /// message_attachment_join exists, for the attachmentsOnly filter.
+    let hasAttachmentJoin: Bool
 
     func statement(
         for arm: MessageArm, query: MessageQuery, after cursor: Cursor?, limit: Int
@@ -712,6 +719,19 @@ struct MessageSQL {
         if hasAssociatedType, !query.includeReactions {
             // Reactions are every non-plain row, including the 2000..3999 tapbacks.
             sql += " AND COALESCE(m.associated_message_type, 0) = 0"
+        }
+        if query.attachmentsOnly {
+            // In SQL, in every arm, so an arm's page holds only matches:
+            // the join when there is one, else the cache flag Messages
+            // maintains. With neither there is nothing to match on.
+            if hasAttachmentJoin {
+                sql += " AND EXISTS (SELECT 1 FROM message_attachment_join maj"
+                    + " WHERE maj.message_id = m.ROWID)"
+            } else if hasCacheAttachments {
+                sql += " AND COALESCE(m.cache_has_attachments, 0) = 1"
+            } else {
+                sql += " AND 1 = 0"
+            }
         }
         sql += " ORDER BY \(from.date) DESC, \(from.id) DESC LIMIT ?"
         params.append(.integer(Int64(limit)))
@@ -803,7 +823,7 @@ struct MessageSQL {
 }
 
 /// `(?, ?, …)` for `ids`, appending them sorted to `params`.
-fileprivate func inPlaceholders(_ ids: Set<Int64>, into params: inout [SQLite.Value]) -> String {
+func inPlaceholders(_ ids: Set<Int64>, into params: inout [SQLite.Value]) -> String {
     let sorted = ids.sorted()
     params.append(contentsOf: sorted.map { SQLite.Value.integer($0) })
     return "(" + sorted.map { _ in "?" }.joined(separator: ", ") + ")"

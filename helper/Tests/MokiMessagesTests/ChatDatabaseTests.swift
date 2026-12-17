@@ -174,6 +174,8 @@ final class ChatDatabaseTests: XCTestCase {
             try Fixtures.run(writer, "INSERT INTO chat_message_join VALUES (1, ?, ?)",
                              [.integer(id), .integer(Fixtures.appleNS(offset: 1_000 + Double(id)))])
             try Fixtures.run(writer, "INSERT INTO message_attachment_join VALUES (?, ?)", [.integer(id), .integer(id)])
+            try Fixtures.run(writer, "INSERT INTO attachment (ROWID, filename) VALUES (?, NULL)",
+                             [.integer(id)])
         }
         _ = sqlite3_close(writer)
         let fresh = try ChatDatabase(url: chat.dbURL, contacts: contacts)

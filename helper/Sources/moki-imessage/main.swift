@@ -40,18 +40,26 @@ func runCLI(_ argv: [String]) -> Int32 {
         return runDoctor(globals: parsed.globals)
     case .profile(let options, let plans):
         return runProfile(globals: parsed.globals, options: options, plans: plans)
+    case .save(let options):
+        return runSave(globals: parsed.globals, options: options)
     }
 }
 
 // MARK: - Transport
 
+/// Transport failures, thrown by `fetchThrowing` for callers (save) that
+/// must clean up before stopping.
+enum FetchError: Error {
+    case socket(SocketError)
+    case transport(String)
+}
+
 /// One code path per command: build the request once, then either ask the
 /// agent over its socket or answer in-process in direct mode (calling
 /// AgentHandler directly on the decoded request — no JSON round trip, so
-/// dates and every other filter survive intact). Transport failures print
-/// their message and exit; direct mode cannot fail here because the handler
-/// answers every request with a reply.
-func fetchOrExit(globals: GlobalOptions, request: AgentRequest) -> AgentReply {
+/// dates and every other filter survive intact). Direct mode cannot fail
+/// here because the handler answers every request with a reply.
+func fetchThrowing(globals: GlobalOptions, request: AgentRequest) throws -> AgentReply {
     if isDirectMode(globals) {
         let dbURL = globals.dbPath.map { URL(fileURLWithPath: $0) } ?? ChatDatabase.defaultURL
         let roots = globals.contactsDir.map { [URL(fileURLWithPath: $0, isDirectory: true)] }
@@ -63,11 +71,37 @@ func fetchOrExit(globals: GlobalOptions, request: AgentRequest) -> AgentReply {
     do {
         return try UnixSocket.request(request, socketPath: socketPath)
     } catch let error as SocketError {
-        exit(handleSocketError(error))
+        throw FetchError.socket(error)
     } catch {
-        eprint("moki-imessage: agent request failed: \(String(describing: error))")
+        throw FetchError.transport(String(describing: error))
+    }
+}
+
+/// The exiting wrapper every single-request command uses: transport
+/// failures print their shared message and exit with its code.
+func fetchOrExit(globals: GlobalOptions, request: AgentRequest) -> AgentReply {
+    do {
+        return try fetchThrowing(globals: globals, request: request)
+    } catch FetchError.socket(let error) {
+        exit(handleSocketError(error))
+    } catch FetchError.transport(let detail) {
+        eprint("moki-imessage: agent request failed: \(detail)")
+        exit(ExitCode.error)
+    } catch {
+        eprint("moki-imessage: agent request failed")
         exit(ExitCode.error)
     }
+}
+
+/// The one request for a single-request command; save never reaches here
+/// (it builds chunk requests itself), so a nil here is a programming
+/// error reported as bad usage, not a trap.
+func requestOrExit(_ command: Subcommand) -> AgentRequest {
+    guard let request = agentRequest(for: command) else {
+        eprint("moki-imessage: this command does not make a single agent request")
+        exit(ExitCode.usage)
+    }
+    return request
 }
 
 func handleSocketError(_ error: SocketError) -> Int32 {
@@ -107,6 +141,9 @@ func handleFailure(_ failure: AgentFailure) -> Int32 {
     case .notFound:
         eprint("moki-imessage: chat.db not found")
         return ExitCode.error
+    case .attachmentUnavailable:
+        eprint("moki-imessage: attachment unavailable (not on this Mac)")
+        return ExitCode.error
     case .badRequest:
         eprint("moki-imessage: bad request to the Moki Messages agent")
         return ExitCode.error
@@ -131,7 +168,7 @@ func messagesOrExit(_ reply: AgentReply) -> ([MessageRecord], Bool) {
         return (records, openedImmutable)
     case .failure(let failure):
         exit(handleFailure(failure))
-    case .chats, .contacts, .status, .profile:
+    case .chats, .contacts, .status, .profile, .attachment:
         unexpectedReply()
     }
 }
@@ -142,7 +179,7 @@ func chatsOrExit(_ reply: AgentReply) -> ([ChatSummary], Bool) {
         return (chats, openedImmutable)
     case .failure(let failure):
         exit(handleFailure(failure))
-    case .messages, .contacts, .status, .profile:
+    case .messages, .contacts, .status, .profile, .attachment:
         unexpectedReply()
     }
 }
@@ -159,7 +196,7 @@ func contactsOrExit(_ reply: AgentReply, name: String) -> [ContactMatch] {
             exit(ExitCode.error)
         }
         exit(handleFailure(failure))
-    case .messages, .chats, .status, .profile:
+    case .messages, .chats, .status, .profile, .attachment:
         unexpectedReply()
     }
 }
@@ -170,7 +207,7 @@ func statusOrExit(_ reply: AgentReply) -> AgentStatus {
         return status
     case .failure(let failure):
         exit(handleFailure(failure))
-    case .messages, .chats, .contacts, .profile:
+    case .messages, .chats, .contacts, .profile, .attachment:
         unexpectedReply()
     }
 }
@@ -181,7 +218,7 @@ func profileOrExit(_ reply: AgentReply) -> SearchProfile {
         return profile
     case .failure(let failure):
         exit(handleFailure(failure))
-    case .messages, .chats, .contacts, .status:
+    case .messages, .chats, .contacts, .status, .attachment:
         unexpectedReply()
     }
 }
@@ -197,7 +234,7 @@ func reportAmbiguousPerson(_ reply: AgentReply, query: String) -> Int32? {
 // MARK: - Commands
 
 func runSearch(globals: GlobalOptions, options: SearchOptions) -> Int32 {
-    let reply = fetchOrExit(globals: globals, request: agentRequest(for: .search(options)))
+    let reply = fetchOrExit(globals: globals, request: requestOrExit(.search(options)))
     if let code = reportAmbiguousPerson(reply, query: options.person ?? "") { return code }
     let (records, openedImmutable) = messagesOrExit(reply)
     if openedImmutable { eprint(snapshotWarning()) }
@@ -207,13 +244,16 @@ func runSearch(globals: GlobalOptions, options: SearchOptions) -> Int32 {
     let formatter = messageDateFormatter()
     for record in ordered {
         print(formatMessageLine(record, dateString: formatter.string(from: record.date)))
+        if options.attachments {
+            for line in formatAttachmentLines(record) { print(line) }
+        }
     }
     return ExitCode.ok
 }
 
 func runProfile(globals: GlobalOptions, options: SearchOptions, plans: Bool) -> Int32 {
     let (reply, roundTrip) = timed {
-        fetchOrExit(globals: globals, request: agentRequest(for: .profile(options, plans: plans)))
+        fetchOrExit(globals: globals, request: requestOrExit(.profile(options, plans: plans)))
     }
     // Profile output must be safe to paste anywhere, so it names no candidates.
     if case .failure(let failure) = reply, failure.code == .ambiguousPerson {
@@ -235,7 +275,7 @@ func runProfile(globals: GlobalOptions, options: SearchOptions, plans: Bool) -> 
 
 func runChats(globals: GlobalOptions, limit: Int, json: Bool) -> Int32 {
     let (chats, openedImmutable) = chatsOrExit(
-        fetchOrExit(globals: globals, request: agentRequest(for: .chats(limit: limit, json: json))))
+        fetchOrExit(globals: globals, request: requestOrExit(.chats(limit: limit, json: json))))
     if openedImmutable { eprint(snapshotWarning()) }
     if json { return printJSON(chats) }
     let day = dayDateFormatter()
@@ -248,7 +288,7 @@ func runChats(globals: GlobalOptions, limit: Int, json: Bool) -> Int32 {
 
 func runContacts(globals: GlobalOptions, name: String) -> Int32 {
     let matches = contactsOrExit(
-        fetchOrExit(globals: globals, request: agentRequest(for: .contacts(name: name))), name: name)
+        fetchOrExit(globals: globals, request: requestOrExit(.contacts(name: name))), name: name)
     let lines = formatContactLines(matches)
     if lines.isEmpty {
         eprint("moki-imessage: no contacts matching \"\(name)\".")
@@ -259,7 +299,7 @@ func runContacts(globals: GlobalOptions, name: String) -> Int32 {
 }
 
 func runDoctor(globals: GlobalOptions) -> Int32 {
-    let status = statusOrExit(fetchOrExit(globals: globals, request: agentRequest(for: .doctor)))
+    let status = statusOrExit(fetchOrExit(globals: globals, request: requestOrExit(.doctor)))
     if isDirectMode(globals) {
         print("agent: direct (in-process)")
     } else {

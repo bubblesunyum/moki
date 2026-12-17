@@ -20,6 +20,9 @@ public enum AgentWire {
     /// Largest reply line the client buffers: 64 MiB. Replies may be large
     /// (many messages); requests stay capped by maxRequestBytes.
     public static let maxReplyBytes = 64 * 1024 * 1024
+    /// Most attachment bytes in one chunk: 16 MiB of base64 (~22 MiB on the
+    /// wire) still fits comfortably inside maxReplyBytes.
+    public static let maxAttachmentChunkBytes = 16 * 1024 * 1024
 
     /// ~/Library/Application Support/Moki/messages-agent.sock
     public static var defaultSocketURL: URL {
@@ -36,6 +39,22 @@ public enum AgentRequest: Sendable, Equatable, Codable {
     /// Runs the search and returns only timings, counts and schema facts —
     /// never message text, names or handles.
     case profile(MessageQuery)
+    /// One byte range of one attachment, named by ROWID only: a client can
+    /// never name a path. The agent clamps `length` to 1...16 MiB.
+    case attachment(id: Int64, offset: Int64, length: Int)
+}
+
+/// One chunk of an attachment's bytes. `data` is base64 on the wire (the
+/// Codable default for Data); `info.byteCount` is the file's size when the
+/// chunk was read, so a client can tell if the file changed mid-transfer.
+public struct AttachmentChunk: Sendable, Equatable, Codable {
+    public var info: AttachmentInfo
+    public var offset: Int64
+    public var data: Data
+
+    public init(info: AttachmentInfo, offset: Int64, data: Data) {
+        self.info = info; self.offset = offset; self.data = data
+    }
 }
 
 public struct ContactMatch: Sendable, Equatable, Codable {
@@ -86,6 +105,7 @@ public enum AgentReply: Sendable, Equatable, Codable {
     case contacts([ContactMatch])
     case status(AgentStatus)
     case profile(SearchProfile)
+    case attachment(AttachmentChunk)
     case failure(AgentFailure)
 }
 
@@ -96,6 +116,9 @@ public struct AgentFailure: Error, Sendable, Equatable, Codable {
         case badRequest = "bad_request"
         case clientRejected = "client_rejected" // peer failed the uid/code-signing check
         case ambiguousPerson = "ambiguous_person" // message: candidate names, one per line
+        /// The attachment file is not on this Mac, or its path escapes the
+        /// Attachments root; the two look the same to the client.
+        case attachmentUnavailable = "attachment_unavailable"
         case `internal`
     }
     public var code: Code

@@ -117,7 +117,7 @@ final class ProfileTests: XCTestCase {
         XCTAssertFalse(report.hasSecondsScaleRows)
         XCTAssertEqual(report.approximateRows["message"], 6)
         XCTAssertEqual(report.approximateRows["handle"], 2)
-        XCTAssertNil(report.approximateRows["attachment"], "missing tables are skipped")
+        XCTAssertEqual(report.approximateRows["attachment"], 1, "the fixture's one attachment row")
         XCTAssertGreaterThan(report.pageSize, 0)
         XCTAssertFalse(report.journalMode.isEmpty)
         XCTAssertGreaterThan(report.databaseBytes, 0)

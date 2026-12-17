@@ -1,8 +1,10 @@
 # moki-imessage
 
 Read-only command-line reader for local Apple Messages. It searches and lists
-what is already on this Mac: no network, no writes, no sending (there is
-deliberately no send command).
+what is already on this Mac: no network, no sending (there is deliberately
+no send command), and the agent never writes anything. The one exception is
+`save`, where the CLI writes copies of attachments you ask for, where you
+ask for them (below).
 
 ## Architecture: the CLI never reads your messages itself
 
@@ -32,7 +34,13 @@ app is.
   time (expected identifier `com.moki.imessage`, installed and signed at
   `~/.local/bin/moki-imessage`).
 - Residual risk, stated plainly: any program running as you that can run the
-  signed CLI can query your messages through it, read-only.
+  signed CLI can query your messages through it, read-only, and can save
+  copies of attachments to a folder of its choosing.
+- Attachments are named by their database id only: the agent serves their
+  metadata and bytes, rejecting files outside `~/Library/Messages/
+  Attachments`; a client can never name a path. The CLI, which holds no
+  special access, writes the copies and does any image conversion, so
+  untrusted image data is never parsed in the agent process.
 
 ## Full Disk Access (one-time, for the agent only)
 
@@ -73,6 +81,22 @@ moki-imessage search --keyword "cabin" --since 2026-11-01 --until 2026-12-01
 
 # A group chat, including tapbacks, as JSON
 moki-imessage search --chat "Climbing crew" --groups --reactions --json
+
+# Only messages with attachments, each listed under its line. An attachment
+# that is not on this Mac is marked "(not on this Mac)"; --json always
+# carries the attachments (id, name, type, size, availability) and applies
+# the same filter when --attachments is given.
+moki-imessage search --person Sam --attachments
+
+# Copy attachments 412 and 413 to a folder (created 0700 if missing).
+# Files land as "<id>-<name>", mode 0600, and are never overwritten:
+# if the name is taken, that id fails and the exit code is 1.
+moki-imessage save 412 413 --out ~/Pictures/from-messages
+
+# Same, converting images (HEIC and friends) to JPEG: longest side
+# 2048 px, orientation applied, metadata such as GPS dropped.
+# Non-images are saved unchanged.
+moki-imessage save 412 --out ~/Pictures/from-messages --jpeg
 
 # Recent chats
 moki-imessage chats --limit 10
@@ -144,10 +168,16 @@ development — not for dodging Full Disk Access on real data.
 
 - The database is opened `mode=ro` with `query_only=1`; if that open fails the
   agent retries once with `immutable=1` and `doctor` reports it. It is never
-  opened writable, and neither the agent nor the CLI ever writes any file or
-  sends anything.
+  opened writable, and nothing under `~/Library/Messages` is ever written or
+  deleted — the agent opens attachment files read-only as well.
+- `save` is the one writing command, and it writes only outside Messages:
+  the copies named on its command line, into the `--out` directory it is
+  given. Files are created once (`O_EXCL`, mode `0600`, directory `0700`)
+  and never overwritten; a failure mid-save deletes the partial file.
 - The `moki-imessage` target has no package dependencies and no networking
   APIs: no URLSession, Network, sockets to the network, or child processes.
-  Its only IPC is the Unix-domain socket to the agent.
+  Its only IPC is the Unix-domain socket to the agent. (ImageIO runs in the
+  CLI for `save --jpeg`; the agent never parses image data.)
 - Message text is only ever printed as the command's requested output, never
-  to logs or diagnostics.
+  to logs or diagnostics. Attachment failures likewise report a fixed
+  string — no path or file name from the database is ever echoed.

@@ -81,6 +81,8 @@ public final class AgentHandler {
             return contacts(matching: name)
         case .status:
             return status()
+        case .attachment(let id, let offset, let length):
+            return attachment(id: id, offset: offset, length: length)
         }
     }
 
@@ -213,6 +215,36 @@ public final class AgentHandler {
         }
         let matches = order.sorted().map { ContactMatch(name: $0, handles: grouped[$0] ?? []) }
         return .contacts(matches)
+    }
+
+    /// One byte range of one attachment. Length clamps to 1...16 MiB (its
+    /// base64 still fits maxReplyBytes) and a negative offset is a bad
+    /// request; an offset past the end reads as an empty chunk. Failures
+    /// stay fixed strings — never a path or a file name.
+    private func attachment(id: Int64, offset: Int64, length: Int) -> AgentReply {
+        guard offset >= 0 else {
+            return .failure(AgentFailure(code: .badRequest, message: "bad request"))
+        }
+        let clampedLength = Self.clamped(length, max: AgentWire.maxAttachmentChunkBytes)
+        let book = cache.contacts(roots: contactRoots).book
+        do {
+            return try withDatabase(contacts: book) { opened in
+                .attachment(try opened.database.attachmentChunk(
+                    id: id, offset: offset, length: clampedLength))
+            }
+        } catch let error as AttachmentStoreError {
+            switch error {
+            case .notFound:
+                return .failure(AgentFailure(code: .notFound, message: "not found"))
+            case .unavailable:
+                return .failure(AgentFailure(
+                    code: .attachmentUnavailable, message: "attachment unavailable"))
+            case .badRequest:
+                return .failure(AgentFailure(code: .badRequest, message: "bad request"))
+            }
+        } catch {
+            return .failure(Self.failure(for: error))
+        }
     }
 
     /// Diagnostics bypass the connection cache: doctor must say whether

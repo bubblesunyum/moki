@@ -38,17 +38,20 @@ public struct SearchOptions: Sendable, Equatable {
     public var limit: Int
     public var includeGroups: Bool
     public var includeReactions: Bool
+    /// Print each message's attachments under its line (plain output).
+    public var attachments: Bool
     public var json: Bool
     public init(
         person: String? = nil, keyword: String? = nil,
         since: Date? = nil, untilExclusive: Date? = nil, chat: String? = nil,
         limit: Int = 50, includeGroups: Bool = false, includeReactions: Bool = false,
-        json: Bool = false
+        attachments: Bool = false, json: Bool = false
     ) {
         self.person = person; self.keyword = keyword
         self.since = since; self.untilExclusive = untilExclusive; self.chat = chat
         self.limit = limit; self.includeGroups = includeGroups
-        self.includeReactions = includeReactions; self.json = json
+        self.includeReactions = includeReactions; self.attachments = attachments
+        self.json = json
     }
 }
 
@@ -58,6 +61,7 @@ public enum Subcommand: Sendable, Equatable {
     case contacts(name: String)
     case doctor
     case profile(SearchOptions, plans: Bool)
+    case save(AttachmentSaveOptions)
 }
 
 public struct ParsedCommand: Sendable, Equatable {
@@ -81,9 +85,9 @@ public enum ParseError: Error, Equatable {
     public var message: String {
         switch self {
         case .noCommand:
-            return "no command given (expected search, chats, contacts, doctor, or profile)."
+            return "no command given (expected search, chats, contacts, doctor, profile, or save)."
         case .unknownCommand(let s):
-            return "unknown command \"\(s)\" (expected search, chats, contacts, doctor, or profile)."
+            return "unknown command \"\(s)\" (expected search, chats, contacts, doctor, profile, or save)."
         case .unknownFlag(let s):
             return "unknown flag \"\(s)\"."
         case .missingValue(let s):
@@ -150,8 +154,28 @@ public func parseArguments(_ argv: [String], calendar: Calendar = .current) thro
         return ParsedCommand(
             globals: globals,
             command: .profile(try parseSearchOptions(searchArgs, calendar: calendar), plans: plans))
+    case "save":
+        do {
+            return ParsedCommand(
+                globals: globals, command: .save(try parseAttachmentSaveOptions(args)))
+        } catch let error as AttachmentSaveParseError {
+            throw parseError(error)
+        }
     default:
         throw ParseError.unknownCommand(name)
+    }
+}
+
+/// The save parser lives in MokiMessages (so tests can reach it); its
+/// errors map onto this target's ParseError one for one.
+func parseError(_ error: AttachmentSaveParseError) -> ParseError {
+    switch error {
+    case .missingValue(let flag): return .missingValue(flag)
+    case .unknownFlag(let flag): return .unknownFlag(flag)
+    case .badValue(let flag, let value, let hint):
+        return .badValue(flag: flag, value: value, hint: hint)
+    case .unexpectedArgument(let arg): return .unexpectedArgument(arg)
+    case .missingArgument(let what): return .missingArgument(what)
     }
 }
 
@@ -167,6 +191,7 @@ func parseSearchOptions(_ args: [String], calendar: Calendar) throws -> SearchOp
             i += 2
         case "--groups": o.includeGroups = true; i += 1
         case "--reactions": o.includeReactions = true; i += 1
+        case "--attachments": o.attachments = true; i += 1
         case "--json": o.json = true; i += 1
         default:
             if let (flag, value) = splitInline(t) {
@@ -287,13 +312,19 @@ public func messageQuery(from options: SearchOptions) -> MessageQuery {
         person: options.person, keyword: options.keyword,
         since: options.since, until: options.untilExclusive, chat: options.chat,
         includeGroups: options.includeGroups, includeReactions: options.includeReactions,
+        // --attachments both lists attachments under each message and
+        // filters the search to messages that have any (also with --json).
+        attachmentsOnly: options.attachments,
         limit: options.limit
     )
 }
 
-/// Every command builds one AgentRequest; only the transport differs
-/// (Unix socket by default, in-process AgentHandler in direct mode).
-public func agentRequest(for command: Subcommand) -> AgentRequest {
+/// Every single-request command builds one AgentRequest; only the
+/// transport differs (Unix socket by default, in-process AgentHandler in
+/// direct mode). `save` is the exception: it fetches attachments one
+/// chunk at a time (see Save.swift) and has no single request — nil here,
+/// never a trap.
+public func agentRequest(for command: Subcommand) -> AgentRequest? {
     switch command {
     case .search(let options):
         return .search(messageQuery(from: options))
@@ -305,6 +336,8 @@ public func agentRequest(for command: Subcommand) -> AgentRequest {
         return .status
     case .profile(let options, _):
         return .profile(messageQuery(from: options))
+    case .save:
+        return nil
     }
 }
 
@@ -553,15 +586,25 @@ public let usageText: String = """
 
     Read-only local iMessage reader. Every command asks the Moki Messages
     agent over a Unix socket — the CLI never opens chat.db itself. No
-    network, no writes, no sending.
+    network, no sending. The agent never writes; the one exception is
+    `save`, where the CLI writes the attachment copies you asked for.
 
     Commands:
       search [--person NAME|HANDLE] [--keyword TEXT] [--since YYYY-MM-DD]
              [--until YYYY-MM-DD] [--chat TEXT] [--limit N] [--groups]
-             [--reactions] [--json]
+             [--reactions] [--attachments] [--json]
         Find messages. Dates are local; --until is inclusive of that day.
         Matches are the newest N (default 50); plain and --json output both
-        print those N oldest first (chronological).
+        print those N oldest first (chronological). --attachments filters
+        to messages that have attachments and lists each one's attachments
+        (id, name, type, size) under its line; --json always carries the
+        attachments, and with --attachments applies the same filter.
+      save ID... --out DIR [--jpeg]
+        Save copies of the named attachments to DIR (created 0700 if
+        missing), one saved path per line. Files are created once, mode
+        0600, and never overwritten. --jpeg converts images to JPEG
+        (longest side 2048 px, orientation applied, metadata dropped);
+        other files are saved as they are. Exits 1 if any id failed.
       chats [--limit N] [--json]
         Recent chats, most recent first (default 30).
       contacts NAME

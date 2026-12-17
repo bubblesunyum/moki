@@ -63,6 +63,22 @@ enum Fixtures {
         try exec(db, "CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER, message_date INTEGER DEFAULT 0)")
         try exec(db, "CREATE TABLE chat_handle_join (chat_id INTEGER, handle_id INTEGER)")
         try exec(db, "CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER)")
+        try exec(db, """
+            CREATE TABLE attachment (ROWID INTEGER PRIMARY KEY, filename TEXT,
+                                     uti TEXT, mime_type TEXT, transfer_name TEXT,
+                                     total_bytes INTEGER)
+            """)
+        // Message 1's photo, under this fixture's Attachments root:
+        // 16 bytes on disk, a deliberately wrong total_bytes of 999.
+        let photoDir = dir.appendingPathComponent("Attachments/aa", isDirectory: true)
+        try FileManager.default.createDirectory(at: photoDir, withIntermediateDirectories: true)
+        let photoURL = photoDir.appendingPathComponent("photo.txt", isDirectory: false)
+        try Data("hello attachment".utf8).write(to: photoURL)
+        try run(db, """
+            INSERT INTO attachment (ROWID, filename, uti, mime_type, transfer_name, total_bytes)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """, [.integer(1), .text(photoURL.path), .text("public.text"),
+                  .text("text/plain"), .null, .integer(999)])
 
         try run(db, "INSERT INTO handle (ROWID, id, service) VALUES (?, ?, ?)",
                 [.integer(1), .text("+14155551234"), .text("iMessage")])

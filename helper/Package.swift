@@ -31,7 +31,13 @@ let package = Package(
         ),
         .executableTarget(
             name: "moki-imessage",
-            dependencies: ["MokiMessages"]
+            dependencies: ["MokiMessages"],
+            // `save --jpeg` only: image conversion in the CLI, never in the
+            // Full Disk Access agent process.
+            linkerSettings: [
+                .linkedFramework("ImageIO"),
+                .linkedFramework("UniformTypeIdentifiers"),
+            ]
         ),
         // The only process that ever holds Full Disk Access: launchd starts it
         // on demand from its socket; it answers read-only queries and exits.
