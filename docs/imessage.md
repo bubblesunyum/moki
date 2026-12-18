@@ -59,8 +59,10 @@ install first, so the bundle carries the binary the agent trusts),
 checks the copy still passes `codesign --verify`, adds
 `helper/Packaging/messages-extension/manifest.json`, and zips the
 bundle (execute bit kept) to `helper/.build/moki-messages.mcpb`. It
-installs nothing; install the `.mcpb` in Claude Desktop and the four
-tools below appear there. Re-run `scripts/imessage-agent extension`
+installs nothing. To install: put the `.mcpb` on the Mac's disk (a copy
+sent through a chat has to be downloaded first; double-clicking it in
+the chat does nothing), open the downloaded file, and click Install in
+Claude's dialog. The four tools below then appear in Claude on this Mac. Re-run `scripts/imessage-agent extension`
 after every `install` to refresh the bundle.
 
 What it exposes — all read-only, all annotated as such
