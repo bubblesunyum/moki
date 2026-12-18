@@ -1,26 +1,26 @@
 {
   "implement": {
     "model": "opencode-go/muse-ember-1.1",
-    "variant": "xhigh"
+    "variant": "max"
   },
   "librarian": {
     "model": "opencode-go/muse-ember-1.1",
-    "variant": "xhigh"
+    "variant": "max"
   },
   "reviewer-correctness": {
     "model": "opencode-go/muse-ember-1.1",
-    "variant": "xhigh"
+    "variant": "max"
   },
   "reviewer-design": {
     "model": "opencode-go/muse-ember-1.1",
-    "variant": "xhigh"
+    "variant": "max"
   },
   "reviewer-taste": {
     "model": "opencode-go/muse-ember-1.1",
-    "variant": "xhigh"
+    "variant": "max"
   },
   "summarize": {
     "model": "opencode-go/muse-ember-1.1",
-    "variant": "xhigh"
+    "variant": "max"
   }
 }

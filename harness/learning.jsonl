@@ -41,3 +41,4 @@
 {"bead": "mok-9vb", "category": "cli-untestable", "kind": "finding", "note": "CLI wiring into a library target, filed as mok-dsk", "outcome": "accepted", "reviewer": "reviewer-taste", "ts": "2026-12-17T18:51:37Z"}
 {"bead": "mok-9vb", "head": "01078b8e93e16f0fa0c894d65214377b32f0a522", "kind": "reflect-deferred", "packet": ".tmp/reflect-20261217-125146-65626.md", "start": "01078b8e93e16f0fa0c894d65214377b32f0a522", "ts": "2026-12-17T18:51:46Z"}
 {"bead": "mok-3gr", "head": "3fcf5012e1f62f342020bd355882dfd8a5f63ff7", "kind": "reflect-deferred", "packet": ".tmp/reflect-20261217-134419-1647.md", "start": "3fcf5012e1f62f342020bd355882dfd8a5f63ff7", "ts": "2026-12-17T19:44:19Z"}
+{"bead": "mok-9a7", "head": "8ba7c81dde877c9450680dda89995678dee7fcef", "kind": "reflect-deferred", "packet": ".tmp/reflect-20261218-134237-85665.md", "start": "8ba7c81dde877c9450680dda89995678dee7fcef", "ts": "2026-12-18T19:42:37Z"}
